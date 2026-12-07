@@ -88,8 +88,8 @@ export function SettingsSection({ t }: DshClient.SlotComponentProps): ReactNode 
  * persist immediately, and the enabled switch persists immediately too.
  * Disabled openers stay in this list but disappear from every entry point.
  * Each row shows the icon chain through the Host URL; a 404 or a failed load
- * leaves the inline generic glyph (R01.12). The icon remounts when the view's
- * revision changes, so an edited icon is fetched again instead of staying stale.
+ * leaves the inline generic glyph (R01.12). The icon URL carries the view's
+ * revision, so an edited icon is fetched again instead of staying stale.
  * @param props - store state, live view, and translation function.
  * @returns the Openers section and its dialogs.
  */
@@ -133,11 +133,7 @@ function OpenersBlock({
           {view.openers.map((opener, index) => (
             <li className="dsh-openers-opener" key={opener.id}>
               <span className="dsh-openers-opener-icon" aria-hidden="true">
-                <OpenerIcon
-                  key={`${opener.id}:${view.revision}`}
-                  source={openerIconSource(opener)}
-                  size={SETTINGS_ICON_SIZE}
-                />
+                <OpenerIcon source={openerIconSource(opener, view.revision)} size={SETTINGS_ICON_SIZE} />
               </span>
               <span className="dsh-openers-opener-info">
                 <span className="dsh-openers-opener-head">

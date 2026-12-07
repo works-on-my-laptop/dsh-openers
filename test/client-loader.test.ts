@@ -238,6 +238,12 @@ describe('client loader bundle', () => {
     expect(menus.map((menu) => menu.target)).not.toContain('session')
     expect(menus.some((menu) => menu.target === 'sessionHeader' && menu.id === 'dsh-openers.session-header')).toBe(true)
     expect(menus.some((menu) => menu.target === 'workspace' && menu.id === 'dsh-openers.workspace-row')).toBe(true)
+
+    // The host's own workspace menu carries rename at 100, open-in-app at 200, and delete at 300.
+    // The opener entry must sort above the destructive action, and the session header keeps its
+    // own tail position (export 100, feedback 600).
+    expect(menus.find((menu) => menu.id === 'dsh-openers.workspace-row')?.order).toBe(250)
+    expect(menus.find((menu) => menu.id === 'dsh-openers.session-header')?.order).toBe(510)
   })
 
   it('unregisters every contribution when the plugin effects are disposed', () => {

@@ -30,6 +30,9 @@ function configView(openers: readonly OpenerView[], overrides: Partial<typeof DE
 
 const DIRECTORY = 'C:\\work\\project'
 
+/** The config revision every row carries into its icon URL. */
+const REVISION = 7
+
 afterEach(() => {
   resetFailureStore()
   vi.unstubAllGlobals()
@@ -38,14 +41,14 @@ afterEach(() => {
 
 describe('opener menu rows (R01.5, R01.6, R01.12)', () => {
   it('builds one row per opener in config order, labelled and keyed for the menu icon', () => {
-    const rows = openerRows([openerView('vscode'), openerView('terminal')], DIRECTORY)
+    const rows = openerRows([openerView('vscode'), openerView('terminal')], DIRECTORY, REVISION)
 
     expect(rows.map((row) => row.id)).toEqual(['dsh-openers.vscode', 'dsh-openers.terminal'])
     expect(rows.map((row) => row.label)).toEqual(['name-vscode', 'name-terminal'])
     expect(rows.every((row) => typeof row.run === 'function')).toBe(true)
     expect(rows.map((row) => row.icon)).toEqual([
-      { key: 'dsh-openers.opener', src: '/dsh-openers/icon/vscode' },
-      { key: 'dsh-openers.opener', src: '/dsh-openers/icon/terminal' },
+      { key: 'dsh-openers.opener', src: '/dsh-openers/icon/vscode?v=7' },
+      { key: 'dsh-openers.opener', src: '/dsh-openers/icon/terminal?v=7' },
     ])
   })
 
@@ -53,11 +56,12 @@ describe('opener menu rows (R01.5, R01.6, R01.12)', () => {
     const rows = openerRows(
       [openerView('vscode', { icon: 'C:\\icons\\code.png' }), openerView('fork', { icon: null })],
       DIRECTORY,
+      REVISION,
     )
 
     expect(rows.map((row) => row.icon)).toEqual([
-      { key: 'dsh-openers.opener', src: '/dsh-openers/icon/vscode' },
-      { key: 'dsh-openers.opener', src: '/dsh-openers/icon/fork' },
+      { key: 'dsh-openers.opener', src: '/dsh-openers/icon/vscode?v=7' },
+      { key: 'dsh-openers.opener', src: '/dsh-openers/icon/fork?v=7' },
     ])
   })
 })
@@ -124,7 +128,7 @@ describe('opener row execution (R01.13)', () => {
   it('launches through the Host open route with only the opener id and the directory', async () => {
     const fetchMock = vi.fn(async () => ({ ok: true, status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
-    const row = openerRows([openerView('vscode')], DIRECTORY)[0]
+    const row = openerRows([openerView('vscode')], DIRECTORY, REVISION)[0]
     if (row?.run === undefined) throw new Error('expected one executable row')
 
     row.run()
@@ -146,7 +150,7 @@ describe('opener row execution (R01.13)', () => {
         json: async () => ({ code: 'launch-failed', message: 'boom', details: { reason: 'spawn ENOENT' } }),
       })),
     )
-    const row = openerRows([openerView('vscode')], DIRECTORY)[0]
+    const row = openerRows([openerView('vscode')], DIRECTORY, REVISION)[0]
     if (row?.run === undefined) throw new Error('expected one executable row')
 
     await row.run()
@@ -163,7 +167,7 @@ describe('opener row execution (R01.13)', () => {
       'fetch',
       vi.fn(async () => ({ ok: true, status: 200 })),
     )
-    const row = openerRows([openerView('vscode')], DIRECTORY)[0]
+    const row = openerRows([openerView('vscode')], DIRECTORY, REVISION)[0]
     if (row?.run === undefined) throw new Error('expected one executable row')
 
     await row.run()

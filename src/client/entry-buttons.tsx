@@ -40,8 +40,9 @@ export function EntryButtons(props: EntryButtonsProps): ReactNode {
   const directory = useSessions((sessions) => sessions.byId[sessionId]?.cwd)
   const state = useConfigState()
 
-  if (directory === undefined || directory === '' || state.view === undefined) return null
-  const presentation = resolveEntry(entry, state.view.entries[entry], state.view.openers)
+  const view = state.view
+  if (directory === undefined || directory === '' || view === undefined) return null
+  const presentation = resolveEntry(entry, view.entries[entry], view.openers)
   if (presentation.kind === 'none') return null
 
   if (presentation.kind === 'trigger') {
@@ -77,7 +78,7 @@ export function EntryButtons(props: EntryButtonsProps): ReactNode {
           }}
         >
           <span className="dsh-openers-trigger-icon">
-            <OpenerIcon source={openerIconSource(opener)} />
+            <OpenerIcon source={openerIconSource(opener, view.revision)} />
           </span>
           {opener.name}
         </button>

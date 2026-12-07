@@ -148,10 +148,11 @@ export function resolveEntry(entry: EntryKey, mode: DisplayMode, openers: readon
  * extracted exe icon, then none. The Client never decides the chain; the inline
  * generic glyph is strictly the load-error fallback.
  * @param opener - the opener whose id selects the Host icon route.
+ * @param revision - the config revision being shown, which versions the URL.
  * @returns the Host image URL.
  */
-export function openerIconSource(opener: Pick<OpenerView, 'id'>): OpenerIconSource {
-  return { kind: 'image', url: openerIconUrl(opener.id) }
+export function openerIconSource(opener: Pick<OpenerView, 'id'>, revision: number): OpenerIconSource {
+  return { kind: 'image', url: openerIconUrl(opener.id, revision) }
 }
 
 /**
@@ -174,8 +175,9 @@ export function openerPreviewIconSource(values: { readonly exe: string; readonly
  * cell and carries the Host image URL, whether or not a custom icon is
  * configured; the cell falls back to the inline glyph when the image fails.
  * @param opener - the opener whose row carries this icon.
+ * @param revision - the config revision being shown, which versions the URL.
  * @returns the keyed icon metadata.
  */
-export function openerIconMeta(opener: Pick<OpenerView, 'id'>): DshClient.ContextMenuIcon {
-  return { key: OPENERS_ICON_KEY, src: openerIconUrl(opener.id) }
+export function openerIconMeta(opener: Pick<OpenerView, 'id'>, revision: number): DshClient.ContextMenuIcon {
+  return { key: OPENERS_ICON_KEY, src: openerIconUrl(opener.id, revision) }
 }

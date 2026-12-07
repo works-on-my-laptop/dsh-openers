@@ -34,11 +34,17 @@ export const ICON_PREVIEW_ROUTE = '/dsh-openers/icon-preview'
  * Build the Host URL for one opener's icon through the fixed chain (R01.12).
  * The Client renders this source for every opener; a 404 or a failed load
  * falls back to the generic glyph, never a broken image.
+ *
+ * The config revision rides along as a query parameter so the URL changes
+ * whenever the config does. Without it an already-mounted `<img>` keeps the
+ * same `src` across an icon edit, React reuses that element, and no new request
+ * is made — so the button keeps showing the old icon until the page reloads.
  * @param openerId - the opener's stable id.
+ * @param revision - the config revision the Client is currently showing.
  * @returns the same-origin URL the browser requests.
  */
-export function openerIconUrl(openerId: string): string {
-  return `${ICON_ROUTE}/${encodeURIComponent(openerId)}`
+export function openerIconUrl(openerId: string, revision: number): string {
+  return `${ICON_ROUTE}/${encodeURIComponent(openerId)}?v=${revision}`
 }
 
 /**

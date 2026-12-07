@@ -399,6 +399,24 @@ describe('GET /dsh-openers/icon-preview (R01.12)', () => {
     expect([...bytes()]).toEqual([...PNG_BYTES])
   })
 
+  it('previews a path pasted with surrounding quotes', async () => {
+    const { host, paths } = previewHost((directory) => {
+      const exe = join(directory, 'Editor.exe')
+      const icon = join(directory, 'preview.png')
+      writeFileSync(exe, 'exe')
+      writeFileSync(icon, PNG_BYTES)
+      return { exe, icon }
+    })
+
+    const { response, bytes } = await request(routeAt(host.routes, ICON_PREVIEW_ROUTE), {
+      method: 'GET',
+      url: previewUrl(`"${paths.exe}"`, `'${paths.icon}'`),
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect([...bytes()]).toEqual([...PNG_BYTES])
+  })
+
   it('adds the SVG security headers to a previewed SVG', async () => {
     const { host, paths } = previewHost((directory) => {
       const exe = join(directory, 'Editor.exe')

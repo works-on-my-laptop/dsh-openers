@@ -42,8 +42,14 @@ export interface OpenersMenuValue {
 /** Client services the plugin needs before it can contribute. */
 export const inject = ['slots', 'locale', 'contextMenus', 'sessions']
 
-/** Context-menu contribution order inside a target; menu rows come after host actions. */
-const MENU_ORDER = 510
+/**
+ * Context-menu contribution orders inside a target. Both sit after the host's
+ * own actions but before its destructive ones: the session header menu carries
+ * export at 100 and feedback at 600, the workspace row menu carries rename at
+ * 100, open-in-app at 200, and delete at 300 (R01.5, R01.6).
+ */
+const SESSION_MENU_ORDER = 510
+const WORKSPACE_MENU_ORDER = 250
 
 /**
  * Register the plugin's Client contributions.
@@ -101,7 +107,7 @@ export function apply(ctx: DshClient.Context): void {
       ctx.contextMenus.register<{ readonly sessionId: string }>({
         id: 'dsh-openers.session-header',
         target: 'sessionHeader',
-        order: MENU_ORDER,
+        order: SESSION_MENU_ORDER,
         resolve: async ({ sessionId }) => {
           await ensureConfigLoaded()
           const directory = ctx.sessions.list.getSnapshot().byId[sessionId]?.cwd
@@ -118,7 +124,7 @@ export function apply(ctx: DshClient.Context): void {
       ctx.contextMenus.register<{ readonly path: string }>({
         id: 'dsh-openers.workspace-row',
         target: 'workspace',
-        order: MENU_ORDER,
+        order: WORKSPACE_MENU_ORDER,
         resolve: async ({ path }) => {
           await ensureConfigLoaded()
           return menuActionsForState(getConfigState(), 'workspaceRow', path, t, explainConfigError)

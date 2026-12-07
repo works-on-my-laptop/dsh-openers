@@ -114,11 +114,11 @@ describe('switching the active language (R01.19)', () => {
     const t = locale.api.bind(NS)
     const presentation = { kind: 'submenu' as const, openers: [OPENER] }
 
-    expect(menuEntryActions(presentation, DIRECTORY, t)[0]?.label).toBe('Open with dsh-openers')
+    expect(menuEntryActions(presentation, DIRECTORY, 1, t)[0]?.label).toBe('Open with dsh-openers')
 
     locale.setLanguage('zh')
 
-    expect(menuEntryActions(presentation, DIRECTORY, t)[0]?.label).toBe('用 dsh-openers 打开')
+    expect(menuEntryActions(presentation, DIRECTORY, 1, t)[0]?.label).toBe('用 dsh-openers 打开')
   })
 
   it('re-localizes the inline config-error notice on the settings page', () => {

@@ -158,20 +158,24 @@ describe('four entries × three display modes (R01.5, R01.6)', () => {
 
 describe('opener icon source (R01.12)', () => {
   it('points every opener at the Host icon URL, custom icon or not', () => {
-    expect(openerIconSource({ id: 'vscode' })).toEqual({ kind: 'image', url: '/dsh-openers/icon/vscode' })
+    expect(openerIconSource({ id: 'vscode' }, 7)).toEqual({ kind: 'image', url: '/dsh-openers/icon/vscode?v=7' })
   })
 
   it('encodes the opener id in the Host URL', () => {
-    expect(openerIconSource({ id: 'my app/one' })).toEqual({
+    expect(openerIconSource({ id: 'my app/one' }, 3)).toEqual({
       kind: 'image',
-      url: '/dsh-openers/icon/my%20app%2Fone',
+      url: '/dsh-openers/icon/my%20app%2Fone?v=3',
     })
   })
 
+  it('changes the URL with the config revision, so a changed icon is refetched', () => {
+    expect(openerIconSource({ id: 'vscode' }, 4)).not.toEqual(openerIconSource({ id: 'vscode' }, 5))
+  })
+
   it('always names the keyed context-menu icon with its Host image URL', () => {
-    expect(openerIconMeta({ id: 'vscode' })).toEqual({
+    expect(openerIconMeta({ id: 'vscode' }, 12)).toEqual({
       key: 'dsh-openers.opener',
-      src: '/dsh-openers/icon/vscode',
+      src: '/dsh-openers/icon/vscode?v=12',
     })
   })
 })

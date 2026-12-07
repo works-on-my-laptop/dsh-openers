@@ -44,6 +44,9 @@ and Enabled. The form previews the current executable and icon through the Host'
 Saving is all-or-nothing and validated by the Host:
 
 - the name is trimmed and must be unique, ignoring case;
+- an executable or icon path may arrive wrapped in one matching pair of quotes (`"…"` or `'…'`, as
+  Explorer's "copy as path" produces) with surrounding whitespace; both are removed before validation
+  and are never stored;
 - the executable must be an existing absolute path;
 - arguments must be strings (blank lines in the textarea are dropped);
 - a non-blank icon must be an existing absolute image file with the extension `png`, `jpg`, `jpeg`,
@@ -98,7 +101,9 @@ shows the warning.
 
 Icons follow one fixed chain: the configured custom image, then the executable's own icon, then none.
 The Host serves the first available source at `GET /dsh-openers/icon/:id`; when neither source yields
-bytes the route answers 404. The Client renders the returned image and keeps an inline generic glyph as
+bytes the route answers 404. The Client asks for that URL with the config revision appended
+(`?v=<revision>`), so any config change produces a new URL and the browser refetches the icon instead of
+reusing the image an already-mounted button still holds. The Client renders the returned image and keeps an inline generic glyph as
 its only fallback, so a broken icon never appears in a button, menu row, or Settings row.
 
 Executable icons are extracted on Windows with PowerShell and `System.Drawing` (the executable path

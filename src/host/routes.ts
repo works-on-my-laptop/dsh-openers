@@ -43,7 +43,7 @@ import {
   type IconResolver,
   iconMediaType,
 } from './icons'
-import { generateOpenerId, type OpenerDraft, validateOpenerDraft } from './openers'
+import { generateOpenerId, type OpenerDraft, unquotePath, validateOpenerDraft } from './openers'
 import { resolveIconCacheDir } from './paths'
 import { type Platform, PlatformUnsupportedError } from './platform'
 
@@ -786,11 +786,12 @@ async function handleIcon(
 
 /**
  * Answer `GET /dsh-openers/icon-preview?exe=…&icon=…` for the add/edit form
- * (R01.12). Both parameters are interpreted like a saved opener: the exe must
- * be an absolute existing file, and a non-empty icon must be an absolute
- * existing image with a served extension, so the route never reflects
- * arbitrary file bytes. After validation the same icon chain, security
- * headers, and cache apply.
+ * (R01.12). Both parameters are interpreted like a saved opener: one matching
+ * pair of quotes and surrounding whitespace are stripped, the exe must be an
+ * absolute existing file, and a non-empty icon must be an absolute existing
+ * image with a served extension, so the route never reflects arbitrary file
+ * bytes. After validation the same icon chain, security headers, and cache
+ * apply.
  * @param ctx - Host plugin context (trust fence).
  * @param deps - platform path checks.
  * @param resolveIcon - the configured icon chain.
@@ -811,7 +812,7 @@ async function handleIconPreview(
   }
 
   const query = new URL(req.url ?? '', 'http://localhost').searchParams
-  const exe = query.get('exe') ?? ''
+  const exe = unquotePath(query.get('exe') ?? '')
   if (exe === '') {
     sendError(res, 404, 'exe-missing', 'the icon preview needs an absolute "exe" query parameter')
     return
@@ -825,7 +826,7 @@ async function handleIconPreview(
     return
   }
 
-  const rawIcon = query.get('icon') ?? ''
+  const rawIcon = unquotePath(query.get('icon') ?? '')
   let icon: string | null = null
   if (rawIcon !== '') {
     if (!deps.platform.isAbsolute(rawIcon)) {

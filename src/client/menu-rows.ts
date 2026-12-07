@@ -24,13 +24,14 @@ export const CONFIG_ERROR_ROW_ID = 'dsh-openers.config-error'
  * Build one context-menu row for an opener.
  * @param opener - the opener the row launches.
  * @param directory - absolute workspace directory captured with the menu.
+ * @param revision - the config revision being shown, which versions the icon URL.
  * @returns the row, including its keyed icon.
  */
-export function openerRow(opener: OpenerView, directory: string): DshClient.ContextMenuAction {
+export function openerRow(opener: OpenerView, directory: string, revision: number): DshClient.ContextMenuAction {
   return {
     id: `dsh-openers.${opener.id}`,
     label: opener.name,
-    icon: openerIconMeta(opener),
+    icon: openerIconMeta(opener, revision),
     run: () => launchOpener(opener, directory),
   }
 }
@@ -39,10 +40,15 @@ export function openerRow(opener: OpenerView, directory: string): DshClient.Cont
  * Build the rows for a list of openers, in the order given.
  * @param openers - openers to list, already filtered when the caller needs that.
  * @param directory - absolute workspace directory captured with the menu.
+ * @param revision - the config revision being shown, which versions the icon URL.
  * @returns one row per opener.
  */
-export function openerRows(openers: readonly OpenerView[], directory: string): readonly DshClient.ContextMenuAction[] {
-  return openers.map((opener) => openerRow(opener, directory))
+export function openerRows(
+  openers: readonly OpenerView[],
+  directory: string,
+  revision: number,
+): readonly DshClient.ContextMenuAction[] {
+  return openers.map((opener) => openerRow(opener, directory, revision))
 }
 
 /**
@@ -50,21 +56,23 @@ export function openerRows(openers: readonly OpenerView[], directory: string): r
  * mode, one localized parent holding them in menu mode, nothing otherwise.
  * @param presentation - what the context entry contributes.
  * @param directory - absolute workspace directory captured with the menu.
+ * @param revision - the config revision being shown, which versions the icon URL.
  * @param t - translation function bound to the current locale.
  * @returns the rows to contribute.
  */
 export function menuEntryActions(
   presentation: EntryPresentation,
   directory: string,
+  revision: number,
   t: DshClient.Translate,
 ): readonly DshClient.ContextMenuAction[] {
-  if (presentation.kind === 'rows') return openerRows(presentation.openers, directory)
+  if (presentation.kind === 'rows') return openerRows(presentation.openers, directory, revision)
   if (presentation.kind !== 'submenu') return []
   return [
     {
       id: OPEN_WITH_PARENT_ID,
       label: t('menu.openWith'),
-      children: openerRows(presentation.openers, directory),
+      children: openerRows(presentation.openers, directory, revision),
     },
   ]
 }
@@ -84,7 +92,7 @@ export function entryMenuActions(
   t: DshClient.Translate,
 ): readonly DshClient.ContextMenuAction[] {
   if (view === undefined || directory === undefined || directory === '') return []
-  return menuEntryActions(resolveEntry(entry, view.entries[entry], view.openers), directory, t)
+  return menuEntryActions(resolveEntry(entry, view.entries[entry], view.openers), directory, view.revision, t)
 }
 
 /**
@@ -96,7 +104,7 @@ export function entryMenuActions(
  */
 export function popupActions(view: ConfigView | undefined, directory: string): readonly DshClient.ContextMenuAction[] {
   if (view === undefined || directory === '') return []
-  return openerRows(usableOpeners(view.openers), directory)
+  return openerRows(usableOpeners(view.openers), directory, view.revision)
 }
 
 /**

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { mount } from '../src/host'
+import { unquotePath } from '../src/host/openers'
 import type { ConfigDocument, Entries, Opener } from '../src/shared/config'
 import { createFakePlatform, createHostContext, request, routeAt } from './support/host'
 
@@ -368,6 +369,59 @@ describe('opener validation (R01.10)', () => {
       )
       expect(response.statusCode).toBe(201)
     }
+  })
+
+  it('accepts paths pasted with surrounding quotes and stores them unquoted', async () => {
+    const directory = temporaryDirectory()
+    const configPath = join(directory, 'settings.json')
+    writeSettings(configPath, documentWith())
+    const { routes } = mountOpeners(configPath)
+
+    const { response } = await send(
+      routes,
+      'POST',
+      openerBody({ name: 'Quoted', exe: `  "${CODE_EXE}"  `, icon: `'${PNG_ICON}'` }),
+    )
+
+    expect(response.statusCode).toBe(201)
+    const stored = JSON.parse(readFileSync(configPath, 'utf8')) as ConfigDocument
+    expect(stored.openers.map((opener) => [opener.name, opener.exe, opener.icon])).toEqual([
+      ['Fork', FORK.exe, null],
+      ['Quoted', CODE_EXE, PNG_ICON],
+    ])
+  })
+
+  it('rejects a path whose surrounding quotes do not match', async () => {
+    const directory = temporaryDirectory()
+    const configPath = join(directory, 'settings.json')
+    writeSettings(configPath, documentWith())
+    const before = readFileSync(configPath, 'utf8')
+    const { routes } = mountOpeners(configPath)
+
+    const { response, body } = await send(routes, 'POST', openerBody({ exe: `"${CODE_EXE}'` }))
+
+    expect(response.statusCode).toBe(400)
+    expect(JSON.parse(body())).toEqual({
+      code: 'invalid-opener',
+      message: expect.any(String),
+      details: { field: 'exe', reason: 'not-absolute' },
+    })
+    expect(readFileSync(configPath, 'utf8')).toBe(before)
+  })
+})
+
+describe('unquotePath (R01.10)', () => {
+  it.each([
+    ['a double-quoted path', '"C:\\apps\\Code.exe"', 'C:\\apps\\Code.exe'],
+    ['a single-quoted path', "'C:\\apps\\Code.exe'", 'C:\\apps\\Code.exe'],
+    ['a quoted path with surrounding spaces', '  "C:\\apps\\Code.exe"  ', 'C:\\apps\\Code.exe'],
+    ['an unquoted path', 'C:\\apps\\Code.exe', 'C:\\apps\\Code.exe'],
+    ['mismatched quotes', '"C:\\apps\\Code.exe\'', '"C:\\apps\\Code.exe\''],
+    ['a lone quote', '"', '"'],
+    ['a pair of empty quotes', '""', ''],
+    ['an empty string', '', ''],
+  ])('normalizes %s', (_case, input, expected) => {
+    expect(unquotePath(input)).toBe(expected)
   })
 })
 
