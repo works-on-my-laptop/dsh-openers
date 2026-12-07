@@ -6,6 +6,7 @@
  */
 import type { OpenerView } from '../shared/config'
 import { OPENER_FIELDS, OPENER_REASONS, type OpenerField, type OpenerReason } from '../shared/opener-fields'
+import { iconTextOf, unquotePath } from '../shared/path-text'
 import type { OpenerInput } from './api'
 
 /** The add/edit form's editable state. */
@@ -60,18 +61,18 @@ export function textToArgs(text: string): string[] {
 }
 
 /**
- * Build the wire input from the form. Names and paths are trimmed; a blank
- * icon means "no icon" (R01.10).
+ * Build the wire input from the form. Names are trimmed and paths lose their
+ * surrounding whitespace and one matching quote pair, so the Host receives what
+ * the user meant; a blank icon means "no icon" (R01.10).
  * @param values - the form values.
  * @returns the opener input.
  */
 export function openerInputOf(values: OpenerFormValues): OpenerInput {
-  const icon = values.icon.trim()
   return {
     name: values.name.trim(),
-    exe: values.exe.trim(),
+    exe: unquotePath(values.exe),
     args: textToArgs(values.argsText),
-    icon: icon === '' ? null : icon,
+    icon: iconTextOf(values.icon),
     enabled: values.enabled,
   }
 }

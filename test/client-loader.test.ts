@@ -239,10 +239,10 @@ describe('client loader bundle', () => {
     expect(menus.some((menu) => menu.target === 'sessionHeader' && menu.id === 'dsh-openers.session-header')).toBe(true)
     expect(menus.some((menu) => menu.target === 'workspace' && menu.id === 'dsh-openers.workspace-row')).toBe(true)
 
-    // The host's own workspace menu carries rename at 100, open-in-app at 200, and delete at 300.
-    // The opener entry must sort above the destructive action, and the session header keeps its
-    // own tail position (export 100, feedback 600).
-    expect(menus.find((menu) => menu.id === 'dsh-openers.workspace-row')?.order).toBe(250)
+    // The workspace row entry sorts first, ahead of the host's rename (100), open-in-app (200), and
+    // delete (300), and of anything left at the 0 default; the session header keeps its own tail
+    // position (export 100, feedback 600).
+    expect(menus.find((menu) => menu.id === 'dsh-openers.workspace-row')?.order).toBe(-1)
     expect(menus.find((menu) => menu.id === 'dsh-openers.session-header')?.order).toBe(510)
   })
 

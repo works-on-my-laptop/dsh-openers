@@ -43,13 +43,14 @@ export interface OpenersMenuValue {
 export const inject = ['slots', 'locale', 'contextMenus', 'sessions']
 
 /**
- * Context-menu contribution orders inside a target. Both sit after the host's
- * own actions but before its destructive ones: the session header menu carries
- * export at 100 and feedback at 600, the workspace row menu carries rename at
- * 100, open-in-app at 200, and delete at 300 (R01.5, R01.6).
+ * Context-menu contribution orders inside a target (R01.5, R01.6). The session
+ * header menu keeps its place before feedback (600) and after export (100); the
+ * workspace row menu goes first, ahead of rename (100), open-in-app (200), and
+ * delete (300). It is negative so it also beats a contribution that leaves the
+ * order at its 0 default.
  */
 const SESSION_MENU_ORDER = 510
-const WORKSPACE_MENU_ORDER = 250
+const WORKSPACE_MENU_ORDER = -1
 
 /**
  * Register the plugin's Client contributions.

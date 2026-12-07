@@ -3,8 +3,9 @@
  * goes to disk: the plugin never caches the document, so an edit made outside
  * DSH is visible on the next request without a restart.
  *
- * Read-time validation is structural only. A missing executable marks that
- * one opener unavailable; it never invalidates the rest of the document.
+ * Read-time validation is structural, plus removing quotes a path may carry.
+ * A missing executable marks that one opener unavailable; it never invalidates
+ * the rest of the document.
  *
  * Writes are serialized through one promise queue and applied atomically:
  * a complete document is written to a temporary file in the same directory,
@@ -25,6 +26,7 @@ import {
   type Entries,
   type Opener,
 } from '../shared/config'
+import { iconTextOf, unquotePath } from '../shared/path-text'
 import { ConfigDocumentSchema } from '../shared/schema'
 import type { Platform } from './platform'
 
@@ -161,6 +163,25 @@ type DocumentReadResult = { readonly ok: true; readonly document: ConfigDocument
 let temporarySequence = 0
 
 /**
+ * Remove the quotes a path may still carry when it reached `settings.json`
+ * without going through the form (R01.10). The next write persists the
+ * normalized form; a path that becomes blank is rejected by the re-parse, so an
+ * invalid document is never returned as if it were fine.
+ * @param document - the parsed document.
+ * @returns the same document with normalized opener paths.
+ */
+function normalizeOpenerPaths(document: ConfigDocument): ConfigDocument {
+  return {
+    ...document,
+    openers: document.openers.map((opener) => ({
+      ...opener,
+      exe: unquotePath(opener.exe),
+      icon: iconTextOf(opener.icon),
+    })),
+  }
+}
+
+/**
  * Build the config repository.
  * @param options - path, platform, and optional filesystem seam.
  * @returns a repository that reads the file on every call and serializes writes.
@@ -245,7 +266,15 @@ export function createConfigRepository(options: ConfigRepositoryOptions): Config
         issues: parsed.error.issues,
       })
     }
-    return { ok: true, document: parsed.data }
+    const normalized = ConfigDocumentSchema.safeParse(normalizeOpenerPaths(parsed.data))
+    if (!normalized.success) {
+      return failure(
+        'config-invalid',
+        `the opener config at ${options.configPath} is not valid once path quotes are removed`,
+        { configPath: options.configPath, issues: normalized.error.issues },
+      )
+    }
+    return { ok: true, document: normalized.data }
   }
 
   /**

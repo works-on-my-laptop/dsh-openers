@@ -6,6 +6,7 @@
  * usable-opener filter and mode vocabulary.
  */
 import type { DisplayMode, EntryKey, OpenerView } from '../shared/config'
+import { iconTextOf, unquotePath } from '../shared/path-text'
 import { iconPreviewUrl, openerIconUrl } from './api'
 
 /** The button entry points, which render buttons beside the conversation. */
@@ -160,14 +161,13 @@ export function openerIconSource(opener: Pick<OpenerView, 'id'>, revision: numbe
  * preview anything, so the generic glyph shows immediately; otherwise the
  * preview goes through the Host chain, which falls back to the exe icon when
  * the entered custom icon is absent or invalid.
- * @param values - the trimmed `exe` and `icon` text currently in the form.
+ * @param values - the `exe` and `icon` text currently in the form, quoted or not.
  * @returns the generic glyph, or the Host preview URL.
  */
 export function openerPreviewIconSource(values: { readonly exe: string; readonly icon: string }): OpenerIconSource {
-  const exe = values.exe.trim()
+  const exe = unquotePath(values.exe)
   if (exe === '') return { kind: 'generic' }
-  const icon = values.icon.trim()
-  return { kind: 'image', url: iconPreviewUrl(exe, icon === '' ? null : icon) }
+  return { kind: 'image', url: iconPreviewUrl(exe, iconTextOf(values.icon)) }
 }
 
 /**

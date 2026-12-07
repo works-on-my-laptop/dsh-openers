@@ -93,9 +93,9 @@ and writes nothing: order and enable writes refetch the view and show a conflict
 display-mode and opener-form writes show the conflict inline, so you can reload and retry. A document
 that is invalid or has an unsupported version is never overwritten.
 
-Read-time validation is structural only. If an executable disappears later, that opener is marked
-unavailable and hidden from entry points; the rest of the document keeps working, and the Settings row
-shows the warning.
+Read-time validation is structural, plus removing one pair of quotes a path may still carry. If an
+executable disappears later, that opener is marked unavailable and hidden from entry points; the rest of
+the document keeps working, and the Settings row shows the warning.
 
 ## Icons
 

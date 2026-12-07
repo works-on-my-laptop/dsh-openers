@@ -68,6 +68,18 @@ describe('opener form conversion (R01.9, R01.10)', () => {
       }),
     ).toEqual({ name: 'Code', exe: 'C:\\apps\\Code.exe', args: [], icon: 'C:\\icons\\code.svg', enabled: false })
   })
+
+  it('strips one matching pair of quotes before sending a path', () => {
+    expect(
+      openerInputOf({
+        name: 'Code',
+        exe: '"C:\\apps\\Code.exe"',
+        argsText: '',
+        icon: "'C:\\icons\\code.png'",
+        enabled: true,
+      }),
+    ).toEqual({ name: 'Code', exe: 'C:\\apps\\Code.exe', args: [], icon: 'C:\\icons\\code.png', enabled: true })
+  })
 })
 
 describe('opener failure translation (R01.10, R01.19)', () => {

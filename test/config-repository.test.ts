@@ -133,6 +133,49 @@ describe('config repository (R01.1, R01.11, R01.17)', () => {
     ])
   })
 
+  it('removes quotes a hand-edited config leaves around a path', () => {
+    const directory = temporaryDirectory()
+    const configPath = join(directory, 'settings.json')
+    writeConfig(configPath, {
+      ...validDocument(),
+      openers: [
+        {
+          id: 'vscode',
+          name: 'VS Code',
+          exe: '"C:\\apps\\Code.exe"',
+          args: ['{path}'],
+          icon: "'C:\\icons\\code.png'",
+          enabled: true,
+        },
+      ],
+    })
+
+    const result = repositoryAt(configPath, ['C:\\apps\\Code.exe']).read()
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) throw new Error('expected the document to be valid')
+    expect(result.view.openers[0]).toMatchObject({
+      exe: 'C:\\apps\\Code.exe',
+      icon: 'C:\\icons\\code.png',
+      available: true,
+    })
+  })
+
+  it('rejects a document whose quoted path is empty once the quotes come off', () => {
+    const directory = temporaryDirectory()
+    const configPath = join(directory, 'settings.json')
+    writeConfig(configPath, {
+      ...validDocument(),
+      openers: [{ id: 'vscode', name: 'VS Code', exe: '""', args: [], icon: null, enabled: true }],
+    })
+
+    const result = repositoryAt(configPath).read()
+
+    expect(result.ok).toBe(false)
+    if (result.ok) throw new Error('expected the document to be rejected')
+    expect(result.code).toBe('config-invalid')
+  })
+
   it('reads the file again on every read, so an external edit takes effect without a reload', () => {
     const directory = temporaryDirectory()
     const configPath = join(directory, 'settings.json')

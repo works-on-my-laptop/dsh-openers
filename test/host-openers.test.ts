@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { mount } from '../src/host'
-import { unquotePath } from '../src/host/openers'
 import type { ConfigDocument, Entries, Opener } from '../src/shared/config'
 import { createFakePlatform, createHostContext, request, routeAt } from './support/host'
 
@@ -407,21 +406,6 @@ describe('opener validation (R01.10)', () => {
       details: { field: 'exe', reason: 'not-absolute' },
     })
     expect(readFileSync(configPath, 'utf8')).toBe(before)
-  })
-})
-
-describe('unquotePath (R01.10)', () => {
-  it.each([
-    ['a double-quoted path', '"C:\\apps\\Code.exe"', 'C:\\apps\\Code.exe'],
-    ['a single-quoted path', "'C:\\apps\\Code.exe'", 'C:\\apps\\Code.exe'],
-    ['a quoted path with surrounding spaces', '  "C:\\apps\\Code.exe"  ', 'C:\\apps\\Code.exe'],
-    ['an unquoted path', 'C:\\apps\\Code.exe', 'C:\\apps\\Code.exe'],
-    ['mismatched quotes', '"C:\\apps\\Code.exe\'', '"C:\\apps\\Code.exe\''],
-    ['a lone quote', '"', '"'],
-    ['a pair of empty quotes', '""', ''],
-    ['an empty string', '', ''],
-  ])('normalizes %s', (_case, input, expected) => {
-    expect(unquotePath(input)).toBe(expected)
   })
 })
 

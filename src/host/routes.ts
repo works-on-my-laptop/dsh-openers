@@ -15,6 +15,7 @@
  */
 import { buildArgv } from '../shared/args'
 import type { ConfigDocument, Opener } from '../shared/config'
+import { unquotePath } from '../shared/path-text'
 import {
   ConfigViewSchema,
   EnabledBodySchema,
@@ -43,7 +44,7 @@ import {
   type IconResolver,
   iconMediaType,
 } from './icons'
-import { generateOpenerId, type OpenerDraft, unquotePath, validateOpenerDraft } from './openers'
+import { generateOpenerId, type OpenerDraft, validateOpenerDraft } from './openers'
 import { resolveIconCacheDir } from './paths'
 import { type Platform, PlatformUnsupportedError } from './platform'
 

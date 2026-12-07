@@ -10,6 +10,7 @@
 import { extname } from 'node:path'
 import type { Opener } from '../shared/config'
 import { ICON_EXTENSIONS, type OpenerField, type OpenerFieldError, type OpenerReason } from '../shared/opener-fields'
+import { iconTextOf, unquotePath } from '../shared/path-text'
 import type { Platform } from './platform'
 
 /** One opener as the Client submitted it; every field is untrusted. */
@@ -67,24 +68,6 @@ function reject(field: OpenerField, reason: OpenerReason): OpenerRejection {
 }
 
 /**
- * Strip one matching pair of quotes wrapping a path, and the whitespace around
- * it (R01.10). Explorer's "copy as path" and most shells hand a user a quoted
- * path; storing the quotes would make every later absolute-path check fail.
- * Only a pair that opens and closes with the same quote character is removed,
- * so a value carrying a one-sided quote is left alone.
- * @param value - the path as the user typed or pasted it.
- * @returns the path without surrounding whitespace or one matching quote pair.
- */
-export function unquotePath(value: string): string {
-  const trimmed = value.trim()
-  if (trimmed.length < 2) return trimmed
-  const quote = trimmed[0]
-  if (quote !== '"' && quote !== "'") return trimmed
-  if (trimmed[trimmed.length - 1] !== quote) return trimmed
-  return trimmed.slice(1, -1).trim()
-}
-
-/**
  * Validate every field of one opener draft (R01.10). Validation stops at the
  * first failure, so the form highlights one field at a time; nothing is
  * normalized away except surrounding whitespace, one matching pair of quotes
@@ -117,8 +100,8 @@ export function validateOpenerDraft(draft: OpenerDraft, options: OpenerValidatio
   let icon: string | null = null
   if (draft.icon !== null) {
     if (typeof draft.icon !== 'string') return reject('icon', 'not-string')
-    const iconPath = unquotePath(draft.icon)
-    if (iconPath !== '') {
+    const iconPath = iconTextOf(draft.icon)
+    if (iconPath !== null) {
       if (!options.platform.isAbsolute(iconPath)) return reject('icon', 'not-absolute')
       if (!isImageExtension(iconPath)) return reject('icon', 'unsupported-extension')
       if (!options.platform.isFile(iconPath)) return reject('icon', 'not-found')

@@ -199,4 +199,11 @@ describe('form icon preview source (R01.12)', () => {
       url: '/dsh-openers/icon-preview?exe=C%3A%5Capps%5CCode.exe&icon=C%3A%5Cicons%5Ccode.svg',
     })
   })
+
+  it('strips surrounding quotes from both previewed paths', () => {
+    expect(openerPreviewIconSource({ exe: '"C:\\apps\\Code.exe"', icon: "'C:\\icons\\code.png'" })).toEqual({
+      kind: 'image',
+      url: '/dsh-openers/icon-preview?exe=C%3A%5Capps%5CCode.exe&icon=C%3A%5Cicons%5Ccode.png',
+    })
+  })
 })
