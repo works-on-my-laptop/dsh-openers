@@ -1,0 +1,50 @@
+# Code gate on every push to main and every pull request: typecheck, lint, build, test.
+#
+# Runs on windows-latest on purpose. v1 supports Windows only: launching, exe icon
+# extraction, and open-config all go through the win32 adapter, and the tests pin win32
+# path semantics. A Linux run would exercise a different adapter and could still be green,
+# so it would prove nothing about the platform users actually run.
+#
+# .gitattributes keeps the checkout at LF. Without it a CRLF checkout on Windows fails
+# `biome check` before a single test runs.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: pnpm check
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      # Pinned here on purpose. Declaring `packageManager` in package.json instead makes
+      # pnpm 12 record its own binaries as `packageManagerDependencies` in the lockfile,
+      # which then bloats it and can break `--frozen-lockfile` on a clean install.
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.23.0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Check
+        run: pnpm check

@@ -1,0 +1,3 @@
+# Keep every checkout at LF. The local machine has core.autocrlf=input, but CI runs on
+# windows-latest, where a CRLF checkout makes `biome check` fail on every file.
+* text=auto eol=lf
