@@ -9,10 +9,12 @@ import { isDirectory, isFile } from './checks'
 import { type Platform, PlatformUnsupportedError } from './types'
 import { createWindowsPlatform } from './windows'
 
+export { buildCommandLine } from './command-line'
 export {
   type IconProcess,
   type IconSpawnFn,
   type IconSpawnOptions,
+  type LaunchHelperOptions,
   type LaunchOptions,
   type OpenConfigOptions,
   type Platform,
@@ -21,6 +23,7 @@ export {
   type SpawnFn,
 } from './types'
 export {
+  CONFIG_DIR_ENV,
   CREDENTIAL_ENV,
   createWindowsPlatform,
   EXE_ICON_ARGS,
@@ -28,10 +31,17 @@ export {
   extractWindowsExeIcon,
   ICON_EXE_ENV,
   ICON_OUT_ENV,
+  LAUNCH_ARGS,
+  LAUNCH_COMMAND_ENV,
+  LAUNCH_CWD_ENV,
+  LAUNCH_ENV_ENV,
+  LAUNCH_HELPER_FAILED_EXIT,
+  LAUNCH_SCRIPT,
   launchEnvironment,
   POWERSHELL_EXE,
   type WindowsIconExtractionOptions,
   type WindowsPlatformOptions,
+  wmiLaunchFailureReason,
 } from './windows'
 
 /**
@@ -49,7 +59,7 @@ export function unsupportedPlatformMessage(platform: string): string {
  * @returns a readable unsupported message.
  */
 export function unsupportedOpenConfigMessage(platform: string): string {
-  return `opening the config file is not supported on ${platform}; dsh-openers currently supports Windows only`
+  return `opening the config folder is not supported on ${platform}; dsh-openers currently supports Windows only`
 }
 
 /**

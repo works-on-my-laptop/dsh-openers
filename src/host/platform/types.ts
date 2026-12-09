@@ -1,5 +1,5 @@
 /**
- * The platform seam (R01.20). Launching, opening the config file, icon
+ * The platform seam (R01.20). Launching, opening the config folder, icon
  * extraction, and path validation sit behind this interface so the config
  * model, the routes, and the UI never carry a Windows-only assumption; v1 ships
  * the Windows implementation only.
@@ -19,14 +19,25 @@ export interface ProcessOptions {
   readonly env: NodeJS.ProcessEnv
 }
 
-/** What one `spawn` call for a launch receives: an argument array, never a shell string. */
+/**
+ * What the fallback `spawn` call for a launch receives when the WMI helper is
+ * unavailable. This process stays inside the Host's Job object and is
+ * terminated together with the Host; it exists only so launching still works.
+ */
 export interface LaunchOptions extends ProcessOptions {
   readonly cwd: string
   readonly detached: true
   readonly windowsHide: false
 }
 
-/** What one `spawn` call for opening the config file receives. */
+/** What one spawn of the WMI launch helper receives: a hidden helper whose exit code carries the result. */
+export interface LaunchHelperOptions extends ProcessOptions {
+  readonly cwd: string
+  readonly stdio: 'ignore'
+  readonly windowsHide: true
+}
+
+/** What one `spawn` call for opening the config folder receives. */
 export interface OpenConfigOptions extends ProcessOptions {
   readonly cwd: string
   readonly detached: false
@@ -70,7 +81,8 @@ export interface Platform {
   /** Whether `path` names an existing file. */
   isFile(path: string): boolean
   /**
-   * Start one detached opener and settle once the process exists.
+   * Start one opener that survives the Host exiting (R02.12), settling once it
+   * exists.
    * @param exe - configured executable path.
    * @param argv - argument array built from the configured args.
    * @param cwd - workspace directory; also the process working directory.
@@ -84,11 +96,11 @@ export interface Platform {
    */
   extractExeIcon(exe: string): Promise<Uint8Array | null>
   /**
-   * Open one absolute config path in the platform's associated editor
-   * (R01.24). The path is passed as data, never concatenated into a command.
-   * @param path - absolute path of `settings.json`.
+   * Open one absolute directory in the platform's file manager (R01.24).
+   * The path is passed as data, never concatenated into a command.
+   * @param directory - absolute directory holding `settings.json`.
    */
-  openConfig(path: string): Promise<void>
+  openConfig(directory: string): Promise<void>
 }
 
 /** Refusal raised by a platform with no implementation for the requested action. */

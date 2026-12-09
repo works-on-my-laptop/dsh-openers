@@ -13,6 +13,7 @@
  * revision the client read; the repository refuses a stale one and serializes
  * every write, so two tabs cannot silently overwrite each other.
  */
+import { dirname } from 'node:path'
 import { buildArgv } from '../shared/args'
 import type { ConfigDocument, Opener } from '../shared/config'
 import { unquotePath } from '../shared/path-text'
@@ -42,9 +43,8 @@ import {
   type IconFileSystem,
   type IconImage,
   type IconResolver,
-  iconMediaType,
 } from './icons'
-import { generateOpenerId, type OpenerDraft, validateOpenerDraft } from './openers'
+import { generateOpenerId, isAcceptedIconExtension, type OpenerDraft, validateOpenerDraft } from './openers'
 import { resolveIconCacheDir } from './paths'
 import { type Platform, PlatformUnsupportedError } from './platform'
 
@@ -70,8 +70,9 @@ export const OPENERS_ROUTE = '/dsh-openers/openers'
 export const OPEN_ROUTE = '/dsh-openers/open'
 
 /**
- * `POST /dsh-openers/open-config` (R01.24). It takes no path from the client:
- * the handler opens the fixed config path this mount was given.
+ * `POST /dsh-openers/open-config` (R01.24, R02.7). It takes no path from the
+ * client: the handler opens the folder that holds this mount's fixed config
+ * path.
  */
 export const OPEN_CONFIG_ROUTE = '/dsh-openers/open-config'
 
@@ -687,10 +688,11 @@ async function handleOpen(
 }
 
 /**
- * Answer `POST /dsh-openers/open-config` by opening the fixed config path
- * (R01.24). There is no body contract: any client-supplied path is ignored
- * because the path comes from the composition, never from the browser
- * (R01.18). A missing file is reported before the platform is asked to open it.
+ * Answer `POST /dsh-openers/open-config` by opening the folder that holds the
+ * fixed config path (R01.24, R02.7). There is no body contract: any
+ * client-supplied path is ignored because the path comes from the composition,
+ * never from the browser (R01.18). The folder is reported missing before the
+ * platform is asked to open it; `settings.json` itself need not exist yet.
  * @param ctx - Host plugin context (trust fence).
  * @param platform - platform implementation.
  * @param configPath - the fixed `settings.json` path this mount owns.
@@ -713,21 +715,26 @@ async function handleOpenConfig(
   // readable instead of leaving the request half-read.
   req.resume?.()
 
-  if (!platform.isFile(configPath)) {
-    sendError(res, 404, 'config-not-found', `the opener config file does not exist: ${configPath}`, { configPath })
+  const directory = dirname(configPath)
+  if (!platform.isDirectory(directory)) {
+    sendError(res, 404, 'config-not-found', `the opener config folder does not exist: ${directory}`, {
+      configPath,
+      directory,
+    })
     return
   }
 
   try {
-    await platform.openConfig(configPath)
+    await platform.openConfig(directory)
   } catch (error) {
     if (error instanceof PlatformUnsupportedError) {
       sendError(res, 501, 'unsupported', error.message, { reason: error.message })
       return
     }
     const reason = messageOf(error)
-    sendError(res, 502, 'open-config-failed', `could not open the opener config at ${configPath}: ${reason}`, {
+    sendError(res, 502, 'open-config-failed', `could not open the opener config folder at ${directory}: ${reason}`, {
       configPath,
+      directory,
       reason,
     })
     return
@@ -737,11 +744,11 @@ async function handleOpenConfig(
 
 /**
  * Answer `GET /dsh-openers/icon/:id` with the opener's icon through the fixed
- * chain — configured custom image, then extracted exe icon (R01.12). When
- * neither source yields bytes the route answers 404 and the Client keeps its
- * generic glyph. SVG responses cannot run script: they carry `script-src
- * 'none'` and `nosniff`, because the browser opens the bytes as an image
- * document.
+ * chain — configured custom icon (served image or extracted exe icon), then
+ * the opener's own exe icon (R01.12, R02.11). When neither source yields bytes
+ * the route answers 404 and the Client keeps its generic glyph. SVG responses
+ * cannot run script: they carry `script-src 'none'` and `nosniff`, because the
+ * browser opens the bytes as an image document.
  * @param ctx - Host plugin context (trust fence).
  * @param repository - config reader.
  * @param resolveIcon - the configured icon chain.
@@ -790,9 +797,9 @@ async function handleIcon(
  * (R01.12). Both parameters are interpreted like a saved opener: one matching
  * pair of quotes and surrounding whitespace are stripped, the exe must be an
  * absolute existing file, and a non-empty icon must be an absolute existing
- * image with a served extension, so the route never reflects arbitrary file
- * bytes. After validation the same icon chain, security headers, and cache
- * apply.
+ * file with an accepted icon extension (served image, `.ico`, or `.exe`), so
+ * the route never reflects arbitrary file bytes. After validation the same
+ * icon chain, security headers, and cache apply.
  * @param ctx - Host plugin context (trust fence).
  * @param deps - platform path checks.
  * @param resolveIcon - the configured icon chain.
@@ -834,8 +841,8 @@ async function handleIconPreview(
       sendError(res, 404, 'icon-not-absolute', 'the "icon" query parameter must be an absolute path')
       return
     }
-    if (iconMediaType(rawIcon) === undefined) {
-      sendError(res, 404, 'icon-unsupported', 'the "icon" query parameter is not a supported image file')
+    if (!isAcceptedIconExtension(rawIcon)) {
+      sendError(res, 404, 'icon-unsupported', 'the "icon" query parameter is not a supported icon file')
       return
     }
     if (!deps.platform.isFile(rawIcon)) {
@@ -891,7 +898,7 @@ function parseIconId(url: string | undefined): string | undefined {
  */
 function iconMessage(reason: IconFailureReason, id: string): string {
   if (reason === 'icon-not-configured') return `opener "${id}" has no icon`
-  if (reason === 'icon-unsupported') return `the custom icon of opener "${id}" is not a supported image file`
+  if (reason === 'icon-unsupported') return `the custom icon of opener "${id}" is not a supported icon file`
   return `the custom icon of opener "${id}" could not be read and no executable icon is available`
 }
 
@@ -902,7 +909,7 @@ function iconMessage(reason: IconFailureReason, id: string): string {
  */
 function previewIconMessage(reason: IconFailureReason): string {
   if (reason === 'icon-not-configured') return 'the preview found no custom icon and no executable icon'
-  if (reason === 'icon-unsupported') return 'the previewed custom icon is not a supported image file'
+  if (reason === 'icon-unsupported') return 'the previewed custom icon is not a supported icon file'
   return 'the previewed custom icon could not be read and no executable icon is available'
 }
 

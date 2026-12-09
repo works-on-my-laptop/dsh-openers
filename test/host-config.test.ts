@@ -135,6 +135,20 @@ describe('GET /dsh-openers/config', () => {
     ])
   })
 
+  it('reads a stored .exe icon without rejecting it (R02.11)', async () => {
+    const directory = temporaryDirectory()
+    const configPath = join(directory, 'settings.json')
+    const iconExe = 'C:\\icons\\tool.exe'
+    writeSettings(configPath, documentWith([{ ...VSCODE, icon: iconExe }]))
+    const { routes } = mountWithConfig(configPath, [VSCODE.exe])
+
+    const { response, body } = await request(routeAt(routes, CONFIG_ROUTE), { method: 'GET' })
+
+    expect(response.statusCode).toBe(200)
+    const view = JSON.parse(body()) as { openers: readonly Opener[] }
+    expect(view.openers[0]?.icon).toBe(iconExe)
+  })
+
   it('reports an empty file as a structured config-invalid failure', async () => {
     const directory = temporaryDirectory()
     const configPath = join(directory, 'settings.json')

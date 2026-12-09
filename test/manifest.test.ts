@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { OPEN_WITH_GLYPH_PATHS } from '../src/client/glyph'
 
 const root = process.cwd()
 
@@ -42,6 +43,18 @@ describe('package manifest', () => {
     const patch = read('cordis.patch.yml')
     expect(patch).toContain('id: dsh-openers')
     expect(patch).toContain('name: dsh-openers')
+  })
+})
+
+describe('plugin icon glyph (R02.10)', () => {
+  it('uses the same open-with glyph paths as the inline entry button', () => {
+    const manifest = JSON.parse(read('package.json')) as { exports: Record<string, string> }
+    const iconPath = manifest.exports['./icon'] ?? ''
+    const svg = read(iconPath.replace(/^\.\//u, ''))
+
+    expect(svg).toMatch(/viewBox="0 0 16 16"/u)
+    const paths = [...svg.matchAll(/\sd="([^"]*)"/gu)].map((match) => match[1])
+    expect(paths).toEqual([...OPEN_WITH_GLYPH_PATHS])
   })
 })
 

@@ -12,7 +12,14 @@
 import type { ConfigView, OpenerView } from '../shared/config'
 import type { ConfigStoreState } from './config-store'
 import { launchOpener } from './launch'
-import { type EntryPresentation, type MenuEntryKey, openerIconMeta, resolveEntry, usableOpeners } from './openers'
+import {
+  type EntryPresentation,
+  type MenuEntryKey,
+  OPENERS_ICON_KEY,
+  openerIconMeta,
+  resolveEntry,
+  usableOpeners,
+} from './openers'
 
 /** The parent row collecting the openers in a `menu`-mode context entry (R01.5). */
 export const OPEN_WITH_PARENT_ID = 'dsh-openers.openWith'
@@ -72,6 +79,8 @@ export function menuEntryActions(
     {
       id: OPEN_WITH_PARENT_ID,
       label: t('menu.openWith'),
+      // No `src`: the keyed cell renders the inline glyph in currentColor (R02.10).
+      icon: { key: OPENERS_ICON_KEY },
       children: openerRows(presentation.openers, directory, revision),
     },
   ]

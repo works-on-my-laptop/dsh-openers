@@ -66,17 +66,17 @@ describe('switching the active language (R01.19)', () => {
     const locale = localized()
     const t = locale.api.bind(NS)
 
-    expect(t('header.open')).toBe('Open')
+    expect(t('header.open')).toBe('Open with')
     expect(t('failure.title')).toBe('Launch failed')
 
     locale.setLanguage('zh')
 
-    expect(t('header.open')).toBe('打开')
+    expect(t('header.open')).toBe('打开方式')
     expect(t('failure.title')).toBe('启动失败')
 
     locale.setLanguage('en')
 
-    expect(t('header.open')).toBe('Open')
+    expect(t('header.open')).toBe('Open with')
   })
 
   it('keeps named placeholders intact in both languages', () => {
@@ -114,11 +114,11 @@ describe('switching the active language (R01.19)', () => {
     const t = locale.api.bind(NS)
     const presentation = { kind: 'submenu' as const, openers: [OPENER] }
 
-    expect(menuEntryActions(presentation, DIRECTORY, 1, t)[0]?.label).toBe('Open with dsh-openers')
+    expect(menuEntryActions(presentation, DIRECTORY, 1, t)[0]?.label).toBe('Open with')
 
     locale.setLanguage('zh')
 
-    expect(menuEntryActions(presentation, DIRECTORY, 1, t)[0]?.label).toBe('用 dsh-openers 打开')
+    expect(menuEntryActions(presentation, DIRECTORY, 1, t)[0]?.label).toBe('打开方式')
   })
 
   it('re-localizes the inline config-error notice on the settings page', () => {

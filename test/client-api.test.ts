@@ -76,7 +76,7 @@ describe('client API', () => {
     })
   })
 
-  it('asks the Host to open the fixed config file without sending any path', async () => {
+  it('asks the Host to open the fixed config folder without sending any path', async () => {
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => jsonResponse({ opened: true }))
     vi.stubGlobal('fetch', fetchMock)
 

@@ -215,8 +215,8 @@ export async function openWorkspace(openerId: string, directory: string): Promis
 }
 
 /**
- * Ask the Host to open the fixed config file in the platform's editor
- * (R01.24). No path crosses the wire: the Host opens the path it owns.
+ * Ask the Host to open the folder that holds the fixed config file (R01.24,
+ * R02.7). No path crosses the wire: the Host opens the directory it owns.
  * @returns settles when the Host accepted the request.
  */
 export async function openConfigFile(): Promise<void> {

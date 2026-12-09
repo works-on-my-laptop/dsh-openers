@@ -103,7 +103,7 @@ export function validateOpenerDraft(draft: OpenerDraft, options: OpenerValidatio
     const iconPath = iconTextOf(draft.icon)
     if (iconPath !== null) {
       if (!options.platform.isAbsolute(iconPath)) return reject('icon', 'not-absolute')
-      if (!isImageExtension(iconPath)) return reject('icon', 'unsupported-extension')
+      if (!isAcceptedIconExtension(iconPath)) return reject('icon', 'unsupported-extension')
       if (!options.platform.isFile(iconPath)) return reject('icon', 'not-found')
       icon = iconPath
     }
@@ -115,11 +115,12 @@ export function validateOpenerDraft(draft: OpenerDraft, options: OpenerValidatio
 }
 
 /**
- * Whether a path carries one of the accepted image extensions.
+ * Whether a path carries one of the accepted icon extensions (R01.10, R02.11).
+ * Images and `.ico` are served as-is; `.exe` contributes its embedded icon.
  * @param path - the icon path.
- * @returns whether the lower-cased extension is supported.
+ * @returns whether the lower-cased extension is accepted.
  */
-export function isImageExtension(path: string): boolean {
+export function isAcceptedIconExtension(path: string): boolean {
   const extension = extname(path).slice(1).toLowerCase()
   return (ICON_EXTENSIONS as readonly string[]).includes(extension)
 }

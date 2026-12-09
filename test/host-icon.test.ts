@@ -7,6 +7,7 @@ import type { ConfigDocument, Entries, Opener } from '../src/shared/config'
 import { createFakePlatform, createHostContext, request, routeAt } from './support/host'
 
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01, 0x02, 0x03])
+const ICO_BYTES = new Uint8Array([0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x10, 0x10])
 const EXE_PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x10, 0x20, 0x30])
 const SVG_BYTES = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h1"/></svg>')
 
@@ -48,6 +49,7 @@ describe('icon media types (R01.12)', () => {
     ['icon.jpeg', 'image/jpeg'],
     ['icon.webp', 'image/webp'],
     ['icon.svg', 'image/svg+xml'],
+    ['icon.ico', 'image/x-icon'],
     ['ICON.SVG', 'image/svg+xml'],
   ])('serves %s as %s', async (fileName, mediaType) => {
     const directory = temporaryDirectory()
@@ -399,6 +401,48 @@ describe('GET /dsh-openers/icon-preview (R01.12)', () => {
     expect([...bytes()]).toEqual([...PNG_BYTES])
   })
 
+  it('previews a configured .ico icon with its media type', async () => {
+    const { host, paths } = previewHost((directory) => {
+      const exe = join(directory, 'Editor.exe')
+      const icon = join(directory, 'preview.ico')
+      writeFileSync(exe, 'exe')
+      writeFileSync(icon, ICO_BYTES)
+      return { exe, icon }
+    })
+
+    const { response, bytes } = await request(routeAt(host.routes, ICON_PREVIEW_ROUTE), {
+      method: 'GET',
+      url: previewUrl(paths.exe, paths.icon),
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.headers['content-type']).toBe('image/x-icon')
+    expect([...bytes()]).toEqual([...ICO_BYTES])
+  })
+
+  it('previews a configured .exe icon by extracting it', async () => {
+    const { host, paths, iconExtractions } = previewHost(
+      (directory) => {
+        const exe = join(directory, 'Editor.exe')
+        const icon = join(directory, 'tool.exe')
+        writeFileSync(exe, 'exe')
+        writeFileSync(icon, 'tool')
+        return { exe, icon }
+      },
+      { extractExeIcon: async () => EXE_PNG_BYTES },
+    )
+
+    const { response, bytes } = await request(routeAt(host.routes, ICON_PREVIEW_ROUTE), {
+      method: 'GET',
+      url: previewUrl(paths.exe, paths.icon),
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.headers['content-type']).toBe('image/png')
+    expect([...bytes()]).toEqual([...EXE_PNG_BYTES])
+    expect(iconExtractions).toEqual([paths.icon])
+  })
+
   it('previews a path pasted with surrounding quotes', async () => {
     const { host, paths } = previewHost((directory) => {
       const exe = join(directory, 'Editor.exe')
@@ -526,7 +570,7 @@ describe('GET /dsh-openers/icon-preview (R01.12)', () => {
     expect(JSON.parse(body())).toMatchObject({ code: 'icon-not-found' })
   })
 
-  it('refuses to reflect a file whose extension is not a supported image', async () => {
+  it('refuses to reflect a file whose extension is not an accepted icon type', async () => {
     const { host, paths } = previewHost((directory) => {
       const exe = join(directory, 'Editor.exe')
       const icon = join(directory, 'preview.txt')

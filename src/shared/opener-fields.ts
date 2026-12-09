@@ -24,10 +24,13 @@ export const OPENER_REASONS = [
 /** One validation reason. */
 export type OpenerReason = (typeof OPENER_REASONS)[number]
 
-/** The image extensions an icon may carry (R01.10). */
-export const ICON_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'svg'] as const
+/**
+ * The icon extensions the form accepts (R01.10, R02.11). Images and `.ico`
+ * files are served as-is; `.exe` contributes its embedded icon.
+ */
+export const ICON_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'svg', 'ico', 'exe'] as const
 
-/** One icon extension. */
+/** One accepted icon extension. */
 export type IconExtension = (typeof ICON_EXTENSIONS)[number]
 
 /** Which field failed and why, ready for the wire `details`. */

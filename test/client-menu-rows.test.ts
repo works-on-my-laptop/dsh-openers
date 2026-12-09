@@ -83,8 +83,36 @@ describe('context-menu entry contributions (R01.5, R01.6)', () => {
 
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({ id: 'dsh-openers.openWith', label: 'menu.openWith' })
-    expect(rows[0]?.icon).toBeUndefined()
+    expect(rows[0]?.icon).toEqual({ key: 'dsh-openers.opener' })
     expect(rows[0]?.children?.map((row) => row.label)).toEqual(['name-vscode', 'name-terminal'])
+  })
+
+  it('keeps image URLs on flat rows while the parent row dispatches the shared glyph (R02.10)', () => {
+    const openers = [openerView('vscode'), openerView('terminal')]
+
+    const flatRows = entryMenuActions(
+      configView(openers, { workspaceRow: 'flat' }),
+      'workspaceRow',
+      DIRECTORY,
+      translate,
+    )
+    const parentRows = entryMenuActions(
+      configView(openers, { workspaceRow: 'menu' }),
+      'workspaceRow',
+      DIRECTORY,
+      translate,
+    )
+
+    expect(flatRows.map((row) => row.icon)).toEqual([
+      { key: 'dsh-openers.opener', src: '/dsh-openers/icon/vscode?v=1' },
+      { key: 'dsh-openers.opener', src: '/dsh-openers/icon/terminal?v=1' },
+    ])
+    expect(parentRows[0]?.icon).toEqual({ key: 'dsh-openers.opener' })
+    expect(parentRows[0]?.icon).not.toHaveProperty('src')
+    expect(parentRows[0]?.children?.map((row) => row.icon)).toEqual([
+      { key: 'dsh-openers.opener', src: '/dsh-openers/icon/vscode?v=1' },
+      { key: 'dsh-openers.opener', src: '/dsh-openers/icon/terminal?v=1' },
+    ])
   })
 
   it.each<DisplayMode>(['hidden', 'menu', 'flat'])('contributes nothing in %s mode without a usable opener', (mode) => {

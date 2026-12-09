@@ -6,6 +6,7 @@
  * never leaves a broken image in a button or a menu row.
  */
 import { type ReactNode, useState } from 'react'
+import { OPEN_WITH_GLYPH_PATHS } from './glyph'
 import type { OpenerIconSource } from './openers'
 
 /** The icon size used by entry buttons and context-menu rows. */
@@ -26,9 +27,9 @@ export function GenericOpenerGlyph({ size = DEFAULT_ICON_SIZE }: { readonly size
       aria-hidden="true"
       focusable="false"
     >
-      <path d="M6.5 3.5h-3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1v-3" />
-      <path d="M9.5 2.5h4v4" />
-      <path d="m13.5 2.5-6 6" />
+      {OPEN_WITH_GLYPH_PATHS.map((d) => (
+        <path key={d} d={d} />
+      ))}
     </svg>
   )
 }

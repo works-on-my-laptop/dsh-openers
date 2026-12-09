@@ -14,7 +14,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('opening the config file from the Client (R01.24)', () => {
+describe('opening the config folder from the Client (R01.24, R02.7)', () => {
   it('stays silent when the Host opens it', async () => {
     vi.stubGlobal(
       'fetch',
@@ -34,7 +34,7 @@ describe('opening the config file from the Client (R01.24)', () => {
           new Response(
             JSON.stringify({
               code: 'open-config-failed',
-              message: 'could not open the opener config',
+              message: 'could not open the opener config folder',
               details: { reason: 'no association for .json' },
             }),
             { status: 502, headers: { 'content-type': 'application/json' } },
@@ -47,17 +47,17 @@ describe('opening the config file from the Client (R01.24)', () => {
     const current = getFailureState().current
     expect(current?.failure).toMatchObject({
       code: 'open-config-failed',
-      message: 'could not open the opener config',
+      message: 'could not open the opener config folder',
     })
     expect(current?.failure.details).toEqual({ reason: 'no association for .json' })
     expect(typeof current?.facts.retry).toBe('function')
   })
 
-  it('reports a missing config file as its own Host code', async () => {
+  it('reports a missing config folder as its own Host code', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () =>
-        jsonResponse({ code: 'config-not-found', message: 'the opener config file does not exist' }, 404),
+        jsonResponse({ code: 'config-not-found', message: 'the opener config folder does not exist' }, 404),
       ),
     )
 

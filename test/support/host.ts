@@ -112,7 +112,7 @@ export interface FakePlatformOptions {
   /** Replace the default exe icon extractor, e.g. to answer PNG bytes or fail. */
   extractExeIcon?: (exe: string) => Promise<Uint8Array | null>
   /** Replace the default recording open-config action, e.g. to reject. */
-  openConfig?: (path: string) => Promise<void>
+  openConfig?: (directory: string) => Promise<void>
 }
 
 /** Build a fake platform that records launches, icon extractions, and open-config actions instead of spawning. */
@@ -143,8 +143,8 @@ export function createFakePlatform(options: FakePlatformOptions = {}): {
     },
     openConfig:
       options.openConfig ??
-      (async (path) => {
-        openConfigs.push(path)
+      (async (directory) => {
+        openConfigs.push(directory)
       }),
   }
   return { platform, launches, iconExtractions, openConfigs }

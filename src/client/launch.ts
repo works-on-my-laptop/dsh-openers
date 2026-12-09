@@ -1,6 +1,6 @@
 /**
  * The two Host actions the Client performs, with their failure policy in one
- * place (R01.14, R01.24): launching an opener and opening the config file.
+ * place (R01.14, R01.24): launching an opener and opening the config folder.
  *
  * Success is silent. Every failure is reported to the shared failure store,
  * which the `shell.overlay` dialog renders; the dialog's Retry re-runs the same
@@ -50,8 +50,9 @@ export async function launchOpener(opener: Pick<OpenerView, 'id' | 'name'>, dire
 }
 
 /**
- * Ask the Host to open the config file, reporting a failure through the same
- * dialog (R01.24). The captured retry is this action itself.
+ * Ask the Host to open the folder that holds the config file, reporting a
+ * failure through the same dialog (R01.24, R02.7). The captured retry is this
+ * action itself.
  * @returns settles after the Host accepted the open or its failure was reported.
  */
 export async function openConfigAction(): Promise<void> {

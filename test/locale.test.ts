@@ -29,15 +29,13 @@ const REQUIRED_UI_KEYS = [
   // Opener list.
   'openers.title',
   'openers.empty',
-  'openers.enabled',
-  'openers.disabled',
   'openers.unavailable',
   'openers.add',
-  'openers.edit',
-  'openers.delete',
-  'openers.moveUp',
-  'openers.moveDown',
   'openers.toggle',
+  'openers.moveUpLabel',
+  'openers.moveDownLabel',
+  'openers.editLabel',
+  'openers.deleteLabel',
   // Add/edit form.
   'openers.form.addTitle',
   'openers.form.editTitle',
@@ -65,7 +63,8 @@ const REQUIRED_UI_KEYS = [
   'openers.error.writeConflict',
   // Entry points and their display modes.
   'entries.title',
-  'entries.hint',
+  'entries.group.buttons',
+  'entries.group.menus',
   'entries.headerButton',
   'entries.heroButton',
   'entries.sessionHeader',
@@ -73,6 +72,7 @@ const REQUIRED_UI_KEYS = [
   'entries.mode.hidden',
   'entries.mode.menu',
   'entries.mode.flat',
+  'entries.modeGroup',
   'entries.error.saveFailed',
   'entries.error.conflict',
   'entries.error.invalid',
@@ -86,7 +86,6 @@ const REQUIRED_UI_KEYS = [
   'menu.configErrorUnavailable',
   // Config section.
   'config.title',
-  'config.path',
   'config.loading',
   'config.error',
   'config.error.invalid',
@@ -190,7 +189,7 @@ describe('locale files', () => {
     expect(Object.keys(file.meta).sort()).toEqual([...META_KEYS].sort())
     expect(file.meta.title).toEqual(expect.any(String))
     expect(file.meta.description).toEqual(expect.any(String))
-    expect(file.meta.detail).toBe('docs/DETAIL.md')
+    expect(file.meta.detail).toBe('docs/ARCHITECTURE.md')
     expect(file.meta.title.trim()).not.toBe('')
     expect(file.meta.description.trim()).not.toBe('')
     expect(file.meta.title).toBe(file.meta.title.trim())
@@ -206,6 +205,34 @@ describe('locale files', () => {
     expect(zh.meta.description).toMatch(/[\u4e00-\u9fff]/u)
     expect(zh.meta.title).not.toBe(en.meta.title)
     expect(zh.meta.description).not.toBe(en.meta.description)
+  })
+
+  it('names the plugin 工作区打开方式 in Chinese metadata (R02.18)', () => {
+    expect(zh.meta.title).toBe('工作区打开方式')
+    expect(en.meta.title).toBe('Workspace openers')
+    expect(zh.meta.title).not.toBe(en.meta.title)
+  })
+
+  it('retires the v1 terms from every dictionary value and the plugin metadata (R02.17)', () => {
+    for (const [language, file] of [
+      ['zh', zh],
+      ['en', en],
+    ] as const) {
+      const surfaces: [string, string][] = copyKeys(file).map((key) => [
+        `${language} ${key}`,
+        String((file as Record<string, unknown>)[key]),
+      ])
+      surfaces.push(
+        [`${language} meta.title`, file.meta.title],
+        [`${language} meta.description`, file.meta.description],
+      )
+
+      for (const [name, value] of surfaces) {
+        expect(value, name).not.toContain('打开器')
+        expect(value, name).not.toContain('用 dsh-openers 打开')
+        expect(value, name).not.toContain('Open with dsh-openers')
+      }
+    }
   })
 
   it('points meta.detail at an existing plain-Markdown document inside the package', () => {

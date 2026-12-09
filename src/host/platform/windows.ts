@@ -1,14 +1,20 @@
 /**
- * Windows implementation of the platform seam (R01.20). One launch is
- * `spawn(exe, argv, { cwd, detached, stdio: 'ignore', windowsHide: false,
- * env })` with an argument array — never a shell string, never a concatenated
- * command line. The child is unref'd after it exists, so a launched editor
- * does not keep the Host process alive.
+ * Windows implementation of the platform seam (R01.20).
  *
- * Opening the config file and extracting an exe icon both start PowerShell with
- * one constant script and hand every path through the environment: no
- * client-supplied path, no quoting, and no command string built from data
- * (R01.12, R01.18, R01.24).
+ * A launch goes through a short-lived, hidden PowerShell helper that asks WMI
+ * `Win32_Process.Create` to start the opener. WMI is used because a plain
+ * `spawn(..., { detached: true })` still inherits the Host's Job object
+ * membership and is terminated together with the Host (R02.12), while a process
+ * created by the WMI provider is outside that Job. The `lpCommandLine` is built
+ * on the Host side by `buildCommandLine` — never inside the helper — and the
+ * helper itself is one constant script whose data all travels through the
+ * environment. When the helper cannot run at all, launch falls back to a direct
+ * detached spawn so the action still works, at the cost of dying with the Host.
+ *
+ * Opening the config folder and extracting an exe icon both start PowerShell
+ * with one constant script and hand every path through the environment: no
+ * client-supplied path ever enters a command string (R01.12, R01.18, R01.24,
+ * R02.7).
  */
 import { spawn } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -16,9 +22,11 @@ import { tmpdir } from 'node:os'
 import { join, win32 } from 'node:path'
 import { isPngBytes } from '../png'
 import { isDirectory, isFile } from './checks'
+import { buildCommandLine } from './command-line'
 import type {
   IconSpawnFn,
   IconSpawnOptions,
+  LaunchHelperOptions,
   LaunchOptions,
   OpenConfigOptions,
   Platform,
@@ -49,15 +57,80 @@ export function launchEnvironment(env: NodeJS.ProcessEnv = process.env): NodeJS.
 /** The child-process surface the launcher needs; `spawn`'s real return satisfies it. */
 interface LaunchedProcess {
   once(event: 'spawn', listener: () => void): unknown
+  once(event: 'exit', listener: (code: number | null) => void): unknown
   once(event: 'error', listener: (error: Error) => void): unknown
   unref(): void
 }
+
+/** The executable that runs the constant launch helper. */
+export const POWERSHELL_EXE = 'powershell.exe'
+
+/** Environment variable carrying the workspace directory into the launch helper. */
+export const LAUNCH_CWD_ENV = 'DSH_OPENERS_LAUNCH_CWD'
+
+/** Environment variable carrying the command line built by `buildCommandLine`. */
+export const LAUNCH_COMMAND_ENV = 'DSH_OPENERS_LAUNCH_COMMAND'
+
+/** Environment variable carrying the filtered environment as a JSON array of `NAME=value`. */
+export const LAUNCH_ENV_ENV = 'DSH_OPENERS_LAUNCH_ENV'
+
+/** The helper's own failure exit code; the Host then falls back to a direct spawn. */
+export const LAUNCH_HELPER_FAILED_EXIT = 254
+
+/**
+ * The constant launch helper. It reads the command line, the working directory,
+ * and the environment from variables, asks WMI to create the process outside
+ * the Host's Job object, and exits with the raw WMI result code (0 = started).
+ * No executable, argument, or path is interpolated into this string.
+ */
+export const LAUNCH_SCRIPT = [
+  '$ErrorActionPreference = "Stop"',
+  'try {',
+  "  $startup = ([wmiclass]'Win32_ProcessStartup').CreateInstance()",
+  '  $startup.ShowWindow = 1',
+  `  $startup.EnvironmentVariables = [string[]](ConvertFrom-Json $env:${LAUNCH_ENV_ENV})`,
+  `  $result = ([wmiclass]'Win32_Process').Create($env:${LAUNCH_COMMAND_ENV}, $env:${LAUNCH_CWD_ENV}, $startup)`,
+  '  if ($result.ReturnValue -ne 0) {',
+  '    exit ([int]$result.ReturnValue)',
+  '  }',
+  '  exit 0',
+  '} catch {',
+  `  exit ${LAUNCH_HELPER_FAILED_EXIT}`,
+  '}',
+].join('\n')
+
+/** The constant helper argument array; it carries no request data. */
+export const LAUNCH_ARGS = ['-NoProfile', '-NonInteractive', '-Command', LAUNCH_SCRIPT] as const
 
 /** Default spawn: the real Node implementation, kept behind the SpawnFn seam. */
 const realSpawn: SpawnFn = (command, args, options) => spawn(command, args, options)
 
 /**
- * Start one detached process and settle when Node reports it exists.
+ * Translate one non-zero WMI `Win32_Process.Create` result into a readable
+ * reason (2 and 3 are permission failures, 9 is a missing path, everything else
+ * keeps the raw code).
+ * @param code - raw WMI return value.
+ * @returns a sentence the route can put in `details.reason`.
+ */
+export function wmiLaunchFailureReason(code: number): string {
+  if (code === 2 || code === 3) return `Windows denied access (WMI code ${code})`
+  if (code === 9) return 'the executable or working directory does not exist (WMI code 9)'
+  return `Windows could not create the process (WMI code ${code})`
+}
+
+/**
+ * Turn a filtered environment into the `NAME=value` array WMI expects.
+ * @param env - environment after credential filtering.
+ * @returns one entry per defined variable.
+ */
+function wmiEnvironmentEntries(env: NodeJS.ProcessEnv): string[] {
+  return Object.entries(env).flatMap(([name, value]) =>
+    name === '' || value === undefined ? [] : [`${name}=${value}`],
+  )
+}
+
+/**
+ * Start one child process and settle when Node reports it exists.
  * @param spawnImpl - spawn seam; tests supply a fake.
  * @param command - executable to start.
  * @param argv - argument array.
@@ -88,7 +161,65 @@ function startProcess(
 }
 
 /**
- * Start one detached opener and settle when Node reports it exists.
+ * Wait for the launch helper to exit so its exit code can decide whether the
+ * opener was created and whether the fallback is needed.
+ * @param spawnImpl - spawn seam.
+ * @param command - helper executable.
+ * @param args - constant helper argument array.
+ * @param options - helper environment and child options.
+ * @returns the helper's exit code, or null when it ended without one.
+ */
+function waitForLaunchExit(
+  spawnImpl: SpawnFn,
+  command: string,
+  args: readonly string[],
+  options: LaunchHelperOptions,
+): Promise<number | null> {
+  return new Promise((resolve, reject) => {
+    const child = spawnImpl(command, [...args], options) as LaunchedProcess
+    child.once('exit', (code) => resolve(code))
+    child.once('error', (error) => reject(error))
+  })
+}
+
+/**
+ * Start one opener outside the Host's Job object through WMI (R02.12). The
+ * helper is a constant script; every value it needs travels in the environment.
+ * @param spawnImpl - spawn seam.
+ * @param env - base environment before credential filtering.
+ * @param exe - executable path.
+ * @param argv - argument array.
+ * @param cwd - workspace directory, also the opener's working directory.
+ * @returns the helper's exit code; `LAUNCH_HELPER_FAILED_EXIT` means the helper
+ * itself could not run.
+ */
+function launchThroughWmi(
+  spawnImpl: SpawnFn,
+  env: NodeJS.ProcessEnv,
+  exe: string,
+  argv: readonly string[],
+  cwd: string,
+): Promise<number | null> {
+  const environment = launchEnvironment(env)
+  const options: LaunchHelperOptions = {
+    cwd,
+    stdio: 'ignore',
+    windowsHide: true,
+    env: {
+      ...environment,
+      [LAUNCH_CWD_ENV]: cwd,
+      [LAUNCH_COMMAND_ENV]: buildCommandLine(exe, argv),
+      [LAUNCH_ENV_ENV]: JSON.stringify(wmiEnvironmentEntries(environment)),
+    },
+  }
+  return waitForLaunchExit(spawnImpl, POWERSHELL_EXE, LAUNCH_ARGS, options)
+}
+
+/**
+ * Start one opener as a direct child of the Host (the fallback path). Node's
+ * `detached` gives the child its own process group but does not leave the
+ * Host's Job object, so this process is killed together with the Host; it
+ * exists only so launching still works when the WMI helper is unavailable.
  * @param spawnImpl - spawn seam.
  * @param env - base environment before credential filtering.
  * @param exe - executable path.
@@ -113,39 +244,76 @@ function launchDetached(
   return startProcess(spawnImpl, exe, argv, options)
 }
 
-/** The environment variable carrying the config path into PowerShell. */
-const CONFIG_PATH_ENV = 'DSH_OPENERS_CONFIG_PATH'
-
-/** The one constant PowerShell script; the path never enters this string. */
-const OPEN_CONFIG_SCRIPT = `Start-Process -FilePath $env:${CONFIG_PATH_ENV}`
-
 /**
- * Open one absolute path with its Windows file association. The script is a
- * constant, the path travels in the child environment, and PowerShell is asked
- * not to load a profile, so no shell parsing or string concatenation happens.
+ * Start one opener, preferring the WMI path that survives the Host (R02.12).
+ * A helper that cannot run falls back to the direct spawn; a WMI result that
+ * rejected the actual launch is reported instead of silently falling back.
  * @param spawnImpl - spawn seam.
  * @param env - base environment before credential filtering.
- * @param path - absolute config path.
+ * @param exe - executable path.
+ * @param argv - argument array.
+ * @param cwd - working directory, also the workspace path.
+ * @returns resolves once the opener exists, rejects when it cannot start.
+ */
+async function launchProcess(
+  spawnImpl: SpawnFn,
+  env: NodeJS.ProcessEnv,
+  exe: string,
+  argv: readonly string[],
+  cwd: string,
+): Promise<void> {
+  let exitCode: number | null
+  try {
+    exitCode = await launchThroughWmi(spawnImpl, env, exe, argv, cwd)
+  } catch {
+    // The helper itself could not start (no PowerShell, spawn failure). Keep
+    // launching with the direct spawn; that child dies with the Host's Job.
+    return launchDetached(spawnImpl, env, exe, argv, cwd)
+  }
+  if (exitCode === 0) return
+  if (exitCode === null) {
+    throw new Error('the launch helper ended without an exit code')
+  }
+  if (exitCode === LAUNCH_HELPER_FAILED_EXIT) {
+    // WMI was unavailable rather than the launch being invalid, so keep the
+    // action working through the direct spawn instead of reporting a failure.
+    return launchDetached(spawnImpl, env, exe, argv, cwd)
+  }
+  throw new Error(wmiLaunchFailureReason(exitCode))
+}
+
+/** The environment variable carrying the config directory into PowerShell. */
+export const CONFIG_DIR_ENV = 'DSH_OPENERS_CONFIG_DIR'
+
+/** The one constant PowerShell script; the directory never enters this string. */
+const OPEN_CONFIG_SCRIPT = `Start-Process -FilePath $env:${CONFIG_DIR_ENV}`
+
+/**
+ * Open one absolute directory in Windows Explorer. `Start-Process` on a
+ * directory opens the file manager, so the config folder shows up instead of
+ * the file being handed to its default application. The script is a constant,
+ * the directory travels in the child environment, and PowerShell is asked not
+ * to load a profile, so no shell parsing or string concatenation happens.
+ * @param spawnImpl - spawn seam.
+ * @param env - base environment before credential filtering.
+ * @param directory - absolute config directory.
  * @returns resolves after PowerShell starts, rejects when it cannot start.
  */
-function openConfigWith(spawnImpl: SpawnFn, env: NodeJS.ProcessEnv, path: string): Promise<void> {
+function openConfigWith(spawnImpl: SpawnFn, env: NodeJS.ProcessEnv, directory: string): Promise<void> {
   const options: OpenConfigOptions = {
-    cwd: win32.dirname(path),
+    cwd: directory,
     detached: false,
     stdio: 'ignore',
     windowsHide: true,
-    env: { ...launchEnvironment(env), [CONFIG_PATH_ENV]: path },
+    env: { ...launchEnvironment(env), [CONFIG_DIR_ENV]: directory },
   }
   return startProcess(
     spawnImpl,
-    'powershell.exe',
+    POWERSHELL_EXE,
     ['-NoProfile', '-NonInteractive', '-Command', OPEN_CONFIG_SCRIPT],
     options,
   )
 }
-
-/** The executable that runs the constant extraction script. */
-export const POWERSHELL_EXE = 'powershell.exe'
 
 /** Environment variable carrying the executable path to extract from. */
 export const ICON_EXE_ENV = 'DSH_OPENERS_ICON_EXE'
@@ -263,7 +431,7 @@ export async function extractWindowsExeIcon(
 
 /** What the Windows adapter lets tests replace. */
 export interface WindowsPlatformOptions {
-  /** Spawn seam for launching and opening the config file; defaults to `node:child_process.spawn`. */
+  /** Spawn seam for launching and opening the config folder; defaults to `node:child_process.spawn`. */
   readonly spawn?: SpawnFn
   /** Spawn seam for icon extraction; defaults to `node:child_process.spawn`. */
   readonly iconSpawn?: IconSpawnFn
@@ -285,8 +453,8 @@ export function createWindowsPlatform(options: WindowsPlatformOptions = {}): Pla
     isAbsolute: (path) => win32.isAbsolute(path),
     isDirectory,
     isFile,
-    launch: (exe, argv, cwd) => launchDetached(spawnImpl, env, exe, argv, cwd),
+    launch: (exe, argv, cwd) => launchProcess(spawnImpl, env, exe, argv, cwd),
     extractExeIcon: (exe) => extractWindowsExeIcon(exe, { spawn: iconSpawnImpl, env }),
-    openConfig: (path) => openConfigWith(spawnImpl, env, path),
+    openConfig: (directory) => openConfigWith(spawnImpl, env, directory),
   }
 }

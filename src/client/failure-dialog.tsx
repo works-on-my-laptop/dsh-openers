@@ -2,8 +2,8 @@
  * The failure dialog (R01.14), rendered through the frame-wide `shell.overlay`
  * list slot. It shows the localized failure type, the opener and directory the
  * attempt targeted, and the raw technical error, with Copy error, Dismiss, and
- * the one contextual action the server code allows: open the config file for a
- * config-related failure, retry for a launch failure.
+ * the one contextual action the server code allows: open the config folder for
+ * a config-related failure, retry for a launch failure.
  *
  * The dialog never closes on a timer. Escape and the backdrop dismiss it, focus
  * starts inside and Tab stays inside, and the store remembers the dismissed

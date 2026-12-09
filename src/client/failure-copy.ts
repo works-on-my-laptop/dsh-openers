@@ -56,7 +56,8 @@ export const FAILURE_TYPE_CODES: ReadonlySet<string> = new Set(ALL_ERROR_CODES)
 
 /**
  * Config-related codes are resolved by fixing the config file, so their one
- * action is opening it. Everything else that can be retried offers a retry.
+ * action is opening its folder. Everything else that can be retried offers a
+ * retry.
  */
 const CONFIG_ACTION_CODES: ReadonlySet<string> = new Set([
   'config-invalid',
@@ -78,7 +79,7 @@ export function failureTypeKey(code: string): string {
 
 /**
  * Choose the one contextual action for a failure (R01.14). Config-related
- * failures point at the config file; retryable failures point at the captured
+ * failures point at the config folder; retryable failures point at the captured
  * action. An unsupported platform is informational only, and a failure with no
  * captured action is not actionable.
  * @param code - Host error code.

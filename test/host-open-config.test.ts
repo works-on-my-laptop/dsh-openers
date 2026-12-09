@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { mount } from '../src/host'
 import { PlatformUnsupportedError } from '../src/host/platform'
@@ -24,21 +24,23 @@ afterEach(() => {
 })
 
 function mountOpenConfig(
-  options: { rejection?: 401 | 403; fileExists?: boolean; openConfig?: (path: string) => Promise<void> } = {},
+  options: { rejection?: 401 | 403; directoryExists?: boolean; openConfig?: (directory: string) => Promise<void> } = {},
 ) {
-  const configPath = join(temporaryDirectory(), 'settings.json')
+  const root = temporaryDirectory()
+  const directory = options.directoryExists === false ? join(root, 'missing') : root
+  const configPath = join(directory, 'settings.json')
   const host = createHostContext(options.rejection)
   const fake = createFakePlatform({
-    files: options.fileExists === false ? [] : [configPath],
+    directories: options.directoryExists === false ? [] : [directory],
     openConfig: options.openConfig,
   })
   mount(host.ctx, { configPath, platform: fake.platform })
-  return { ...host, ...fake, configPath }
+  return { ...host, ...fake, configPath, directory }
 }
 
-describe('POST /dsh-openers/open-config (R01.24)', () => {
-  it('opens the fixed config path and ignores any client-supplied path', async () => {
-    const { routes, configPath, openConfigs } = mountOpenConfig()
+describe('POST /dsh-openers/open-config (R01.24, R02.7)', () => {
+  it('opens the folder holding the fixed config path and ignores any client-supplied path', async () => {
+    const { routes, configPath, directory, openConfigs } = mountOpenConfig()
 
     const { response, body } = await request(routeAt(routes, OPEN_CONFIG_ROUTE), {
       method: 'POST',
@@ -50,16 +52,26 @@ describe('POST /dsh-openers/open-config (R01.24)', () => {
     expect(response.headers['content-type']).toBe('application/json; charset=utf-8')
     expect(response.headers['cache-control']).toBe('no-store')
     expect(JSON.parse(body())).toEqual({ opened: true })
-    expect(openConfigs).toEqual([configPath])
+    expect(directory).toBe(dirname(configPath))
+    expect(openConfigs).toEqual([directory])
   })
 
-  it('still opens the fixed path when the request has no body at all', async () => {
+  it('still opens the fixed folder when the request has no body at all', async () => {
     const { routes, configPath, openConfigs } = mountOpenConfig()
 
     const { response } = await request(routeAt(routes, OPEN_CONFIG_ROUTE), { method: 'POST' })
 
     expect(response.statusCode).toBe(200)
-    expect(openConfigs).toEqual([configPath])
+    expect(openConfigs).toEqual([dirname(configPath)])
+  })
+
+  it('still opens the folder when settings.json has not been created yet', async () => {
+    const { routes, directory, openConfigs } = mountOpenConfig()
+
+    const { response } = await request(routeAt(routes, OPEN_CONFIG_ROUTE), { method: 'POST' })
+
+    expect(response.statusCode).toBe(200)
+    expect(openConfigs).toEqual([directory])
   })
 
   it.each([401, 403] as const)('answers %i from the trust fence before opening anything', async (status) => {
@@ -83,22 +95,27 @@ describe('POST /dsh-openers/open-config (R01.24)', () => {
     expect(openConfigs).toEqual([])
   })
 
-  it('reports a missing config file instead of asking the platform to open it', async () => {
-    const { routes, openConfigs } = mountOpenConfig({ fileExists: false })
+  it('reports a missing config folder instead of asking the platform to open it', async () => {
+    const { routes, configPath, directory, openConfigs } = mountOpenConfig({ directoryExists: false })
 
     const { response, body } = await request(routeAt(routes, OPEN_CONFIG_ROUTE), { method: 'POST' })
 
     expect(response.statusCode).toBe(404)
-    const error = JSON.parse(body()) as { code: string; details?: { configPath?: string } }
+    const error = JSON.parse(body()) as {
+      code: string
+      message: string
+      details?: { configPath?: string; directory?: string }
+    }
     expect(error.code).toBe('config-not-found')
-    expect(error.details?.configPath).toEqual(expect.any(String))
+    expect(error.details).toEqual({ configPath, directory })
+    expect(error.message).toContain(directory)
     expect(openConfigs).toEqual([])
   })
 
   it('answers a clear unsupported failure on a platform without open-config', async () => {
     const { routes } = mountOpenConfig({
       openConfig: async () => {
-        throw new PlatformUnsupportedError('opening the config file is not supported on darwin')
+        throw new PlatformUnsupportedError('opening the config folder is not supported on darwin')
       },
     })
 
@@ -107,6 +124,7 @@ describe('POST /dsh-openers/open-config (R01.24)', () => {
     expect(response.statusCode).toBe(501)
     const error = JSON.parse(body()) as { code: string; message: string }
     expect(error.code).toBe('unsupported')
+    expect(error.message).toContain('config folder')
     expect(error.message).toContain('darwin')
   })
 

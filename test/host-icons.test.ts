@@ -3,9 +3,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createIconCache, type ExeFileStat, type IconCache } from '../src/host/icon-cache'
-import { createIconResolver, type IconFileSystem, type IconResolverOptions } from '../src/host/icons'
+import { createIconResolver, type IconFileSystem, type IconResolverOptions, iconMediaType } from '../src/host/icons'
+import { ICON_EXTENSIONS } from '../src/shared/opener-fields'
 
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01, 0x02, 0x03])
+const ICO_BYTES = new Uint8Array([0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x10, 0x10])
 const EXE_PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x10, 0x20])
 const EXE = 'C:\\apps\\Editor.exe'
 const STAT: ExeFileStat = { mtimeMs: 1_700_000_000_000, size: 1024 }
@@ -32,6 +34,8 @@ interface HarnessOptions {
   readonly stat?: ExeFileStat | null
   /** The extractor's PNG answer; null means extraction failed. */
   readonly extracted?: Uint8Array | null
+  /** Per-path extractor override; takes precedence over `extracted` and `extractFails`. */
+  readonly extract?: (path: string) => Promise<Uint8Array | null>
   /** Raise from the extractor instead of answering. */
   readonly extractFails?: boolean
   /** Replace the cache, e.g. to make its writes fail. */
@@ -56,6 +60,7 @@ function harness(options: HarnessOptions = {}) {
     readExeStat: () => (options.stat === undefined ? STAT : options.stat),
     extractExeIcon: async (exe) => {
       extractions.push(exe)
+      if (options.extract !== undefined) return options.extract(exe)
       if (options.extractFails === true) throw new Error('extraction exploded')
       return options.extracted ?? null
     },
@@ -76,6 +81,57 @@ describe('icon chain (R01.12)', () => {
 
     expect(result).toEqual({ ok: true, image: { bytes: PNG_BYTES, mediaType: 'image/png' } })
     expect(extractions).toEqual([])
+  })
+
+  it('serves a configured .ico icon as image/x-icon without asking the extractor', async () => {
+    const icon = 'C:\\icons\\code.ico'
+    const { resolve, extractions } = harness({
+      files: { [icon]: ICO_BYTES },
+      extracted: EXE_PNG_BYTES,
+    })
+
+    const result = await resolve({ icon, exe: EXE })
+
+    expect(result).toEqual({ ok: true, image: { bytes: ICO_BYTES, mediaType: 'image/x-icon' } })
+    expect(extractions).toEqual([])
+  })
+
+  it('extracts a configured .exe icon and serves it as PNG', async () => {
+    const icon = 'C:\\icons\\tool.exe'
+    const { resolve, extractions } = harness({ extracted: EXE_PNG_BYTES })
+
+    const result = await resolve({ icon, exe: EXE })
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) throw new Error('expected an icon')
+    expect(result.image.mediaType).toBe('image/png')
+    expect([...result.image.bytes]).toEqual([...EXE_PNG_BYTES])
+    expect(extractions).toEqual([icon])
+  })
+
+  it('falls back to the opener exe icon when the configured .exe cannot be extracted', async () => {
+    const icon = 'C:\\icons\\broken.exe'
+    const { resolve, extractions } = harness({
+      extract: async (path) => {
+        if (path === icon) throw new Error('no icon resource')
+        return EXE_PNG_BYTES
+      },
+    })
+
+    const result = await resolve({ icon, exe: EXE })
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) throw new Error('expected an icon')
+    expect(result.image.mediaType).toBe('image/png')
+    expect([...result.image.bytes]).toEqual([...EXE_PNG_BYTES])
+    expect(extractions).toEqual([icon, EXE])
+  })
+
+  it('answers icon-unsupported for an extension outside the accepted set', async () => {
+    const icon = 'C:\\icons\\code.txt'
+    const { resolve } = harness({ files: { [icon]: new Uint8Array([1, 2, 3]) }, extracted: null })
+
+    await expect(resolve({ icon, exe: EXE })).resolves.toEqual({ ok: false, reason: 'icon-unsupported' })
   })
 
   it('falls back to the exe icon when the configured extension is not an image', async () => {
@@ -201,5 +257,15 @@ describe('icon chain (R01.12)', () => {
     expect(result.ok).toBe(true)
     if (!result.ok) throw new Error('expected an icon')
     expect([...result.image.bytes]).toEqual([...EXE_PNG_BYTES])
+  })
+})
+
+describe('icon extension list (R02.11)', () => {
+  it('serves a media type for every accepted extension except exe', () => {
+    for (const extension of ICON_EXTENSIONS) {
+      if (extension === 'exe') continue
+      expect(iconMediaType(`x.${extension}`), `missing media type for .${extension}`).toEqual(expect.any(String))
+    }
+    expect(iconMediaType('x.exe')).toBeUndefined()
   })
 })

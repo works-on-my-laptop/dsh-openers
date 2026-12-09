@@ -11,7 +11,7 @@
  */
 import type { ReactNode } from 'react'
 import { launchOpener } from './launch'
-import { OpenerIcon } from './opener-icon'
+import { GenericOpenerGlyph, OpenerIcon } from './opener-icon'
 import { type ButtonEntryKey, openerIconSource, resolveEntry } from './openers'
 import { useConfigState } from './use-config-store'
 
@@ -58,6 +58,9 @@ export function EntryButtons(props: EntryButtonsProps): ReactNode {
           openMenu(directory, { x: rect.left, y: rect.bottom })
         }}
       >
+        <span className="dsh-openers-trigger-icon">
+          <GenericOpenerGlyph />
+        </span>
         {t('header.open')}
       </button>
     )

@@ -446,13 +446,13 @@ describe('client loader bundle', () => {
         )(value),
       )
 
-    expect(label()).toBe('Openers')
-    expect((await resolve({ path: 'C:\\work\\project' }))[0]?.label).toBe('Open with dsh-openers')
+    expect(label()).toBe('Open with')
+    expect((await resolve({ path: 'C:\\work\\project' }))[0]?.label).toBe('Open with')
 
     locale.setLanguage('zh')
 
-    expect(label()).toBe('打开器')
-    expect((await resolve({ path: 'C:\\work\\project' }))[0]?.label).toBe('用 dsh-openers 打开')
+    expect(label()).toBe('打开方式')
+    expect((await resolve({ path: 'C:\\work\\project' }))[0]?.label).toBe('打开方式')
     recording.disposeAll()
   })
 })

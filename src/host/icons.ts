@@ -1,12 +1,15 @@
 /**
- * The opener icon chain (R01.12): custom image → exe icon → none. The Host owns
- * every decision here — which configured file is readable and safe to serve,
- * whether an extracted icon already exists for this executable version, and
- * what media type the bytes are served with. The Client only consumes URLs and
- * keeps its inline generic glyph as the final fallback.
+ * The opener icon chain (R01.12, R02.11): custom icon → exe icon → none. The
+ * custom icon is either served as-is (png, jpg, jpeg, webp, svg, ico) or, for a
+ * configured `.exe`, its embedded icon is extracted. The Host owns every
+ * decision here — which configured file is readable and safe to serve, whether
+ * an extracted icon already exists for this executable version, and what media
+ * type the bytes are served with. The Client only consumes URLs and keeps its
+ * inline generic glyph as the final fallback.
  *
- * Custom images are read on demand, so replacing the file shows up on the next
- * request. Exe icons are extracted once per executable version and cached under
+ * Custom images and `.ico` files are read on demand, so replacing the file
+ * shows up on the next request. Exe icons — for the opener or for a configured
+ * `.exe` icon — are extracted once per executable version and cached under
  * `$DSH_HOME/cache/dsh-openers/icons/`; a cache hit never invokes the extractor.
  * Every failure in this module (unreadable file, unsupported extension,
  * extraction crash, cache I/O) degrades to "no icon", never to a route failure.
@@ -17,14 +20,18 @@ import type { Opener } from '../shared/config'
 import type { ExeFileStat, IconCache } from './icon-cache'
 import { isPngBytes } from './png'
 
-/** The media type each accepted icon extension is served with (R01.10). */
+/** The media type each icon extension served as-is uses (R01.10, R02.11). */
 const ICON_MEDIA_TYPES: Readonly<Record<string, string>> = {
   png: 'image/png',
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
   webp: 'image/webp',
   svg: 'image/svg+xml',
+  ico: 'image/x-icon',
 }
+
+/** A configured `.exe` is not served directly; its embedded icon is extracted. */
+const EXE_ICON_EXTENSION = 'exe'
 
 /** How an extracted exe icon is served; `System.Drawing` always saves PNG. */
 const EXE_ICON_MEDIA_TYPE = 'image/png'
@@ -60,12 +67,22 @@ export const nodeIconFileSystem: IconFileSystem = {
 }
 
 /**
- * Map an icon path to the media type it is served with.
+ * Read the lower-cased extension of one icon path.
  * @param path - configured icon path.
- * @returns the media type, or undefined for an extension this plugin does not serve.
+ * @returns the extension without its dot, or an empty string when there is none.
+ */
+function iconExtension(path: string): string {
+  return extname(path).slice(1).toLowerCase()
+}
+
+/**
+ * Map an icon path to the media type it is served with when served as-is.
+ * @param path - configured icon path.
+ * @returns the media type, or undefined for an extension this plugin does not
+ * serve directly (`.exe` is extracted instead).
  */
 export function iconMediaType(path: string): string | undefined {
-  return ICON_MEDIA_TYPES[extname(path).slice(1).toLowerCase()]
+  return ICON_MEDIA_TYPES[iconExtension(path)]
 }
 
 /**
@@ -99,13 +116,24 @@ export interface IconResolverOptions {
 export type IconResolver = (opener: Pick<Opener, 'icon' | 'exe'>) => Promise<IconResolution>
 
 /**
- * Resolve the configured custom image, if it is one this plugin may serve.
+ * Resolve the configured custom icon, whether it is served as-is or extracted
+ * from a configured executable.
  * @param opener - the stored opener; only its `icon` path is read.
  * @param fileSystem - byte reader.
+ * @param resolveExeIcon - cached extractor for `.exe` icon paths.
  * @returns the image bytes and media type, or why there is nothing to serve.
  */
-function resolveCustomIcon(opener: Pick<Opener, 'icon'>, fileSystem: IconFileSystem): IconResolution {
+async function resolveCustomIcon(
+  opener: Pick<Opener, 'icon'>,
+  fileSystem: IconFileSystem,
+  resolveExeIcon: (exe: string) => Promise<Uint8Array | null>,
+): Promise<IconResolution> {
   if (opener.icon === null) return { ok: false, reason: 'icon-not-configured' }
+  if (iconExtension(opener.icon) === EXE_ICON_EXTENSION) {
+    const bytes = await resolveExeIcon(opener.icon)
+    if (bytes !== null) return { ok: true, image: { bytes, mediaType: EXE_ICON_MEDIA_TYPE } }
+    return { ok: false, reason: 'icon-unreadable' }
+  }
   const mediaType = iconMediaType(opener.icon)
   if (mediaType === undefined) return { ok: false, reason: 'icon-unsupported' }
   try {
@@ -151,7 +179,7 @@ export function createIconResolver(options: IconResolverOptions): IconResolver {
   }
 
   return async (opener) => {
-    const custom = resolveCustomIcon(opener, fileSystem)
+    const custom = await resolveCustomIcon(opener, fileSystem, resolveExeIcon)
     if (custom.ok) return custom
     const bytes = await resolveExeIcon(opener.exe)
     if (bytes !== null) return { ok: true, image: { bytes, mediaType: EXE_ICON_MEDIA_TYPE } }

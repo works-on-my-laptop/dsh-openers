@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  buildCommandLine,
   createPlatform,
   createWindowsPlatform,
   extractWindowsExeIcon,
@@ -10,6 +11,11 @@ import {
   ICON_OUT_ENV,
   type IconSpawnFn,
   type IconSpawnOptions,
+  LAUNCH_ARGS,
+  LAUNCH_COMMAND_ENV,
+  LAUNCH_CWD_ENV,
+  LAUNCH_ENV_ENV,
+  LAUNCH_HELPER_FAILED_EXIT,
   launchEnvironment,
   PlatformUnsupportedError,
   type ProcessOptions,
@@ -37,21 +43,31 @@ interface RecordedSpawn {
   options: ProcessOptions
 }
 
+interface SpawnControl {
+  spawn?: () => void
+  exit?: (code: number | null) => void
+  error?: (error: Error) => void
+}
+
 function createSpawnSeam() {
   const calls: RecordedSpawn[] = []
+  const controls: SpawnControl[] = []
   const unref = vi.fn()
-  const listeners: { spawn?: () => void; error?: (error: Error) => void } = {}
   const spawn: SpawnFn = (command, args, options) => {
     calls.push({ command, args, options })
+    const control: SpawnControl = {}
+    controls.push(control)
     return {
-      once(event: 'spawn' | 'error', listener: (error?: Error) => void) {
-        if (event === 'spawn') listeners.spawn = listener as () => void
-        else listeners.error = listener as (error: Error) => void
+      once(event: 'spawn' | 'exit' | 'error', listener: (value?: unknown) => void) {
+        if (event === 'spawn') control.spawn = listener as () => void
+        else if (event === 'exit') control.exit = listener as (code: number | null) => void
+        else control.error = listener as (error: Error) => void
+        return undefined
       },
       unref,
     }
   }
-  return { spawn, calls, unref, listeners }
+  return { spawn, calls, controls, unref }
 }
 
 const ENV: NodeJS.ProcessEnv = {
@@ -64,39 +80,53 @@ const ENV: NodeJS.ProcessEnv = {
   AWS_SECRET_ACCESS_KEY: 'not-a-real-secret',
 }
 
-describe('Windows launcher (R01.13)', () => {
-  it('spawns the configured exe with an argv array, the workspace as cwd, and a detached unref', async () => {
-    const { spawn, calls, unref, listeners } = createSpawnSeam()
-    const platform = createWindowsPlatform({ spawn, env: ENV })
-    const exe = 'C:\\apps\\Code.exe'
-    const cwd = 'C:\\workspace\\demo'
-    const argv = [cwd, '--new-window']
+describe('Windows launcher (R01.13, R02.12)', () => {
+  const EXE = 'C:\\Program Files\\Code\\Code.exe'
+  const CWD = 'C:\\workspace\\demo'
+  const ARGV = [CWD, '--reuse-window']
 
-    const launched = platform.launch(exe, argv, cwd)
-    listeners.spawn?.()
+  it('starts the opener through a constant PowerShell helper outside the Host Job', async () => {
+    const { spawn, calls, controls } = createSpawnSeam()
+    const platform = createWindowsPlatform({ spawn, env: ENV })
+
+    const launched = platform.launch(EXE, ARGV, CWD)
+    controls[0]?.exit?.(0)
     await launched
 
     expect(calls).toHaveLength(1)
     const call = calls[0]
     if (call === undefined) throw new Error('expected one spawn call')
-    expect(call.command).toBe(exe)
-    expect(Array.isArray(call.args)).toBe(true)
-    expect(call.args).toEqual(argv)
-    expect(call.options.cwd).toBe(cwd)
-    expect(call.options.detached).toBe(true)
+    expect(call.command).toBe('powershell.exe')
+    expect(call.args).toEqual(LAUNCH_ARGS)
+    expect(call.args.slice(0, 3)).toEqual(['-NoProfile', '-NonInteractive', '-Command'])
+    expect(call.args[3]).toContain("([wmiclass]'Win32_Process').Create")
+    expect(call.args.join('\n')).not.toContain(EXE)
+    expect(call.args.join('\n')).not.toContain(CWD)
+    expect(call.args.join('\n')).not.toContain('--reuse-window')
+    expect(call.options.cwd).toBe(CWD)
     expect(call.options.stdio).toBe('ignore')
-    expect(call.options.windowsHide).toBe(false)
-    expect(Object.keys(call.options).sort()).toEqual(['cwd', 'detached', 'env', 'stdio', 'windowsHide'])
+    expect(call.options.windowsHide).toBe(true)
+    expect(Object.keys(call.options).sort()).toEqual(['cwd', 'env', 'stdio', 'windowsHide'])
     expect(call.options).not.toHaveProperty('shell')
-    expect(unref).toHaveBeenCalledTimes(1)
+
+    const environment = call.options.env
+    expect(environment[LAUNCH_CWD_ENV]).toBe(CWD)
+    expect(environment[LAUNCH_COMMAND_ENV]).toBe(buildCommandLine(EXE, ARGV))
+    const serializedEnvironment = environment[LAUNCH_ENV_ENV]
+    if (serializedEnvironment === undefined) throw new Error('expected the filtered environment JSON')
+    expect(JSON.parse(serializedEnvironment)).toEqual([
+      'PATH=C:\\bin',
+      'HOME=C:\\Users\\demo',
+      'SSH_AUTH_SOCK=/tmp/agent.sock',
+    ])
   })
 
-  it('hands the child an environment without credentials and keeps SSH_AUTH_SOCK', async () => {
-    const { spawn, calls, listeners } = createSpawnSeam()
+  it('hands the helper an environment without credentials and keeps SSH_AUTH_SOCK', async () => {
+    const { spawn, calls, controls } = createSpawnSeam()
     const platform = createWindowsPlatform({ spawn, env: ENV })
 
     const launched = platform.launch('C:\\apps\\Code.exe', ['C:\\workspace'], 'C:\\workspace')
-    listeners.spawn?.()
+    controls[0]?.exit?.(0)
     await launched
 
     const environment = calls[0]?.options.env
@@ -108,14 +138,85 @@ describe('Windows launcher (R01.13)', () => {
     for (const credential of ['GITHUB_TOKEN', 'OPENAI_API_KEY', 'DB_PASSWORD', 'AWS_SECRET_ACCESS_KEY']) {
       expect(environment).not.toHaveProperty(credential)
     }
+    const serializedEnvironment = environment[LAUNCH_ENV_ENV]
+    if (serializedEnvironment === undefined) throw new Error('expected the filtered environment JSON')
+    expect(serializedEnvironment).not.toContain('GITHUB_TOKEN')
+    expect(serializedEnvironment).toContain('SSH_AUTH_SOCK=/tmp/agent.sock')
   })
 
-  it('rejects and does not unref when the process fails to start', async () => {
-    const { spawn, unref, listeners } = createSpawnSeam()
+  it('falls back to a direct detached spawn when the helper cannot start', async () => {
+    const { spawn, calls, controls, unref } = createSpawnSeam()
+    const platform = createWindowsPlatform({ spawn, env: ENV })
+
+    const launched = platform.launch(EXE, ARGV, CWD)
+    controls[0]?.error?.(new Error('spawn ENOENT'))
+    await vi.waitFor(() => expect(controls).toHaveLength(2))
+    controls[1]?.spawn?.()
+    await launched
+
+    expect(calls).toHaveLength(2)
+    const fallback = calls[1]
+    if (fallback === undefined) throw new Error('expected a fallback spawn')
+    expect(fallback.command).toBe(EXE)
+    expect(fallback.args).toEqual(ARGV)
+    expect(fallback.options.cwd).toBe(CWD)
+    expect(fallback.options.detached).toBe(true)
+    expect(fallback.options.stdio).toBe('ignore')
+    expect(fallback.options.windowsHide).toBe(false)
+    expect(fallback.options).not.toHaveProperty('shell')
+    expect(unref).toHaveBeenCalledTimes(1)
+  })
+
+  it('falls back when the helper reports that it could not run', async () => {
+    const { spawn, calls, controls } = createSpawnSeam()
+    const platform = createWindowsPlatform({ spawn, env: ENV })
+
+    const launched = platform.launch(EXE, ARGV, CWD)
+    controls[0]?.exit?.(LAUNCH_HELPER_FAILED_EXIT)
+    await vi.waitFor(() => expect(controls).toHaveLength(2))
+    controls[1]?.spawn?.()
+    await launched
+
+    expect(calls).toHaveLength(2)
+    expect(calls[1]?.command).toBe(EXE)
+    expect(calls[1]?.args).toEqual(ARGV)
+  })
+
+  it.each([
+    [2, 'denied access'],
+    [3, 'denied access'],
+    [9, 'does not exist'],
+    [21, 'WMI code 21'],
+  ] as const)('reports WMI code %i as a launch failure without falling back', async (code, message) => {
+    const { spawn, calls, controls } = createSpawnSeam()
+    const platform = createWindowsPlatform({ spawn, env: ENV })
+
+    const launched = platform.launch(EXE, [], CWD)
+    controls[0]?.exit?.(code)
+    await expect(launched).rejects.toThrow(message)
+
+    expect(calls).toHaveLength(1)
+  })
+
+  it('reports a helper that ended without an exit code instead of falling back', async () => {
+    const { spawn, calls, controls } = createSpawnSeam()
+    const platform = createWindowsPlatform({ spawn, env: ENV })
+
+    const launched = platform.launch(EXE, [], CWD)
+    controls[0]?.exit?.(null)
+    await expect(launched).rejects.toThrow('without an exit code')
+
+    expect(calls).toHaveLength(1)
+  })
+
+  it('rejects and does not unref when the fallback cannot start', async () => {
+    const { spawn, controls, unref } = createSpawnSeam()
     const platform = createWindowsPlatform({ spawn, env: ENV })
 
     const launched = platform.launch('C:\\missing.exe', [], 'C:\\workspace')
-    listeners.error?.(new Error('spawn ENOENT'))
+    controls[0]?.error?.(new Error('spawn ENOENT in helper'))
+    await vi.waitFor(() => expect(controls).toHaveLength(2))
+    controls[1]?.error?.(new Error('spawn ENOENT'))
     await expect(launched).rejects.toThrow('spawn ENOENT')
 
     expect(unref).not.toHaveBeenCalled()
@@ -137,15 +238,15 @@ describe('Windows launcher (R01.13)', () => {
   })
 })
 
-describe('Windows open-config (R01.24, R01.18)', () => {
-  const CONFIG_PATH = 'C:\\Users\\demo\\.dsh\\plugins\\dsh-openers\\settings.json'
+describe('Windows open-config (R01.24, R01.18, R02.7)', () => {
+  const CONFIG_DIRECTORY = 'C:\\Users\\demo\\.dsh\\plugins\\dsh-openers'
 
-  it('opens the path through PowerShell without building a shell command string', async () => {
-    const { spawn, calls, listeners } = createSpawnSeam()
+  it('opens the config folder through PowerShell without building a shell command string', async () => {
+    const { spawn, calls, controls } = createSpawnSeam()
     const platform = createWindowsPlatform({ spawn, env: ENV })
 
-    const opened = platform.openConfig(CONFIG_PATH)
-    listeners.spawn?.()
+    const opened = platform.openConfig(CONFIG_DIRECTORY)
+    controls[0]?.spawn?.()
     await opened
 
     expect(calls).toHaveLength(1)
@@ -156,32 +257,33 @@ describe('Windows open-config (R01.24, R01.18)', () => {
       '-NoProfile',
       '-NonInteractive',
       '-Command',
-      'Start-Process -FilePath $env:DSH_OPENERS_CONFIG_PATH',
+      'Start-Process -FilePath $env:DSH_OPENERS_CONFIG_DIR',
     ])
-    expect(call.args.join(' ')).not.toContain(CONFIG_PATH)
+    expect(call.args.join(' ')).not.toContain(CONFIG_DIRECTORY)
     expect(call.args.join(' ')).not.toContain("'")
-    expect(call.options.env.DSH_OPENERS_CONFIG_PATH).toBe(CONFIG_PATH)
+    expect(call.options.env.DSH_OPENERS_CONFIG_DIR).toBe(CONFIG_DIRECTORY)
+    expect(call.options.cwd).toBe(CONFIG_DIRECTORY)
     expect(call.options.windowsHide).toBe(true)
     expect(call.options).not.toHaveProperty('shell')
   })
 
-  it('hands the opener path through the environment, not the argument list', async () => {
-    const { spawn, calls, listeners } = createSpawnSeam()
+  it('hands the config folder through the environment, not the argument list', async () => {
+    const { spawn, calls, controls } = createSpawnSeam()
     const platform = createWindowsPlatform({ spawn, env: ENV })
 
-    const opened = platform.openConfig(CONFIG_PATH)
-    listeners.spawn?.()
+    const opened = platform.openConfig(CONFIG_DIRECTORY)
+    controls[0]?.spawn?.()
     await opened
 
     expect(calls[0]?.options.env).not.toHaveProperty('GITHUB_TOKEN')
   })
 
   it('rejects when PowerShell cannot start', async () => {
-    const { spawn, listeners } = createSpawnSeam()
+    const { spawn, controls } = createSpawnSeam()
     const platform = createWindowsPlatform({ spawn, env: ENV })
 
-    const opened = platform.openConfig(CONFIG_PATH)
-    listeners.error?.(new Error('spawn ENOENT'))
+    const opened = platform.openConfig(CONFIG_DIRECTORY)
+    controls[0]?.error?.(new Error('spawn ENOENT'))
     await expect(opened).rejects.toThrow('spawn ENOENT')
   })
 })
@@ -208,13 +310,13 @@ describe('non-Windows platforms (R01.20)', () => {
     })
   })
 
-  it('refuses to open the config file on an unsupported platform', async () => {
+  it('refuses to open the config folder on an unsupported platform', async () => {
     const platform = createPlatform('darwin')
 
-    await expect(platform.openConfig('/Users/demo/.dsh/plugins/dsh-openers/settings.json')).rejects.toBeInstanceOf(
+    await expect(platform.openConfig('/Users/demo/.dsh/plugins/dsh-openers')).rejects.toBeInstanceOf(
       PlatformUnsupportedError,
     )
-    await expect(platform.openConfig('/Users/demo/.dsh/plugins/dsh-openers/settings.json')).rejects.toMatchObject({
+    await expect(platform.openConfig('/Users/demo/.dsh/plugins/dsh-openers')).rejects.toMatchObject({
       code: 'unsupported',
       message: expect.stringContaining('darwin'),
     })

@@ -43,10 +43,12 @@ const CODE_EXE = 'C:\\apps\\Code.exe'
 const TERMINAL_EXE = 'C:\\apps\\Terminal.exe'
 const PNG_ICON = 'C:\\icons\\code.png'
 const SVG_ICON = 'C:\\icons\\code.svg'
+const ICO_ICON = 'C:\\icons\\code.ico'
+const EXE_ICON = 'C:\\icons\\tool.exe'
 const TEXT_ICON = 'C:\\icons\\code.txt'
 const MISSING_ICON = 'C:\\icons\\missing.png'
 
-const FILES = [FORK.exe, CODE_EXE, TERMINAL_EXE, PNG_ICON, SVG_ICON, TEXT_ICON]
+const FILES = [FORK.exe, CODE_EXE, TERMINAL_EXE, PNG_ICON, SVG_ICON, ICO_ICON, EXE_ICON, TEXT_ICON]
 
 function documentWith(revision = 3, openers: readonly Opener[] = [FORK]): ConfigDocument {
   return { version: 1, revision, openers, entries: ENTRIES }
@@ -351,16 +353,17 @@ describe('opener validation (R01.10)', () => {
     expect(readFileSync(configPath, 'utf8')).toBe(before)
   })
 
-  it('accepts png, jpg, jpeg, webp, and svg icon extensions case-insensitively', async () => {
+  it('accepts png, jpg, jpeg, webp, svg, ico, and exe icon extensions case-insensitively', async () => {
     const directory = temporaryDirectory()
     const configPath = join(directory, 'settings.json')
     writeSettings(configPath, documentWith())
-    const files = [...FILES, 'C:\\icons\\a.JPG', 'C:\\icons\\b.jpeg', 'C:\\icons\\c.webp']
+    const icons = ['C:\\icons\\a.JPG', 'C:\\icons\\b.jpeg', 'C:\\icons\\c.webp', 'C:\\icons\\d.ICO', 'C:\\icons\\e.EXE']
+    const files = [...FILES, ...icons]
     const host = createHostContext()
     const { platform } = createFakePlatform({ files })
     mount(host.ctx, { configPath, platform })
 
-    for (const [index, icon] of ['C:\\icons\\a.JPG', 'C:\\icons\\b.jpeg', 'C:\\icons\\c.webp'].entries()) {
+    for (const [index, icon] of icons.entries()) {
       const { response } = await send(
         host.routes,
         'POST',
