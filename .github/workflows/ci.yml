@@ -59,4 +59,22 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Check
-        run: pnpm check
+        shell: bash
+        run: |
+          set -o pipefail
+          pnpm check 2>&1 | tee "$RUNNER_TEMP/check.log"
+
+      # Reading a job log needs a GitHub login even on a public repo. The run summary
+      # does not, so the counts that prove the suite actually ran land here, where a
+      # reviewer without an account can check them.
+      - name: Publish evidence
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### pnpm check (${{ matrix.os }})"
+            echo
+            echo '```'
+            grep -E '^ *(Test Files|Tests) +[0-9]' "$RUNNER_TEMP/check.log" || echo 'no test counts in the log'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
