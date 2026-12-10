@@ -64,17 +64,21 @@ jobs:
           set -o pipefail
           pnpm check 2>&1 | tee "$RUNNER_TEMP/check.log"
 
-      # Reading a job log needs a GitHub login even on a public repo. The run summary
-      # does not, so the counts that prove the suite actually ran land here, where a
-      # reviewer without an account can check them.
+      # Reading a job log needs a GitHub login even on a public repo, and the run page
+      # does not render step summaries to a signed-out reader either. An annotation is
+      # readable through the public check-runs API, so the counts that prove the suite
+      # actually ran are published there as well as in the summary.
       - name: Publish evidence
         if: always()
         shell: bash
         run: |
+          counts=$(grep -E '^ *(Test Files|Tests) +[0-9]' "$RUNNER_TEMP/check.log" | tr -s ' ' | tr '\n' ';')
+          [ -n "$counts" ] || counts='no test counts in the log'
           {
             echo "### pnpm check (${{ matrix.os }})"
             echo
             echo '```'
-            grep -E '^ *(Test Files|Tests) +[0-9]' "$RUNNER_TEMP/check.log" || echo 'no test counts in the log'
+            echo "$counts" | tr ';' '\n'
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=pnpm check (${{ matrix.os }})::$counts"
