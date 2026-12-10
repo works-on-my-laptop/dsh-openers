@@ -401,7 +401,35 @@ describe('icon chain (R01.12)', () => {
     expect(response.statusCode).toBe(204)
     expect(response.headers['content-type']).toBeUndefined()
     expect(body()).toBe('')
-    expect(iconExtractions).toEqual([])
+    // "Not configured" still means the chain looks at the program icon; only its
+    // absence turns into 204 instead of a 404.
+    expect(iconExtractions).toEqual([exePath])
+  })
+
+  it.each(['darwin', 'linux'] as const)('falls through to the program icon on %s (R03.12)', async (kind) => {
+    const directory = temporaryDirectory()
+    const exePath = join(directory, 'Editor')
+    const iconPath = join(directory, 'tool.exe')
+    writeFileSync(exePath, 'exe')
+    writeFileSync(iconPath, 'tool')
+    const configPath = join(directory, 'settings.json')
+    writeSettings(configPath, [openerAt(exePath, iconPath)])
+    const { platform } = createFakePlatform({
+      kind,
+      files: [exePath, iconPath],
+      extractProgramIcon: async () => EXE_SVG_ICON,
+    })
+    const host = createHostContext()
+    mount(host.ctx, { configPath, platform, iconCacheDirectory: join(directory, 'icons') })
+
+    const { response, bytes } = await request(routeAt(host.routes, ICON_ROUTE), {
+      method: 'GET',
+      url: `${ICON_ROUTE}/editor`,
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.headers['content-type']).toBe('image/svg+xml')
+    expect([...bytes()]).toEqual([...SVG_BYTES])
   })
 
   it('keeps the 404 for an unconfigured icon on a non-Windows platform', async () => {

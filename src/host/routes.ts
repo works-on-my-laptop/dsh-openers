@@ -797,15 +797,16 @@ async function handleIcon(
   }
 
   // R03.12: a `.exe` icon source only means something on Windows. Elsewhere it
-  // counts as no icon at all: the stored icon URL answers 204, never a 404,
-  // because the Client points every row at this route unconditionally.
-  if (platform.kind !== 'windows' && isExeIconPath(opener.icon)) {
-    sendNoContent(res)
-    return
-  }
-
-  const icon = await resolveIcon(opener)
+  // counts as no icon at all, so the chain still falls through to the program
+  // icon; only when that yields nothing either does the route answer 204 instead
+  // of 404, because the Client points every row at this route unconditionally.
+  const ignoresExeIcon = platform.kind !== 'windows' && isExeIconPath(opener.icon)
+  const icon = await resolveIcon(ignoresExeIcon ? { icon: null, exe: opener.exe } : opener)
   if (!icon.ok) {
+    if (ignoresExeIcon) {
+      sendNoContent(res)
+      return
+    }
     sendError(res, 404, icon.reason, iconMessage(icon.reason, opener.id))
     return
   }
