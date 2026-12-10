@@ -346,14 +346,18 @@ WMI 真正拒绝启动时不回退，按 `502` 上报；返回码 2 / 3 是权�
 
 | 成员 | 职责 |
 | --- | --- |
-| `kind` | 当前实现：`windows` 或 `unsupported` |
+| `kind` | 当前实现：`windows`、`darwin`、`linux` 或 `unsupported` |
 | `isAbsolute` | 按平台规则判断绝对路径 |
-| `isDirectory` / `isFile` | 判断路径是否存在、类型是否匹配 |
+| `isDirectory` / `isFile` / `exists` | 判断路径是否存在、类型是否匹配；`exists` 不分类型 |
+| `isLaunchable(path)` | 按平台判据回答这个路径能不能启动（R03.2） |
 | `launch(exe, argv, cwd)` | 启动打开程序，成功即 resolve |
 | `extractExeIcon(exe)` | 读可执行文件内嵌图标，失败答 `null` |
 | `openConfig(directory)` | 用文件管理器打开目录 |
 
-路由、配置仓库与界面只依赖这个接口，不直接假设 Windows。
+路由、配置仓库与界面只依赖这个接口，不直接假设 Windows。`isLaunchable` 的判据按平台固定：
+Windows 是存在的普通文件；macOS 是存在的普通文件，或以 `.app` 结尾且存在的目录；
+Linux 是存在的普通文件且带可执行位。`exists` 单独回答「路径在不在」，校验据此把
+「不存在」与「存在但此平台启动不了」分成两种原因（R03.3）。
 
 ### Windows 实现
 
@@ -363,16 +367,26 @@ WMI 真正拒绝启动时不回退，按 `502` 上报；返回码 2 / 3 是权�
 - 图标提取用 PowerShell + `System.Drawing`：helper 把 PNG 写进私有临时目录，路径通过环境变量传入，
   宿主读回并校验 PNG 魔数；任何一步失败都答 `null`。
 
+### macOS 与 Linux 实现
+
+- 路径判断用 POSIX 规则；
+- `isLaunchable` 按上面的平台判据执行：macOS 额外接受 `.app` 目录，Linux 的「可执行位」
+  用 `accessSync(..., X_OK)` 查询；
+- `extractExeIcon` 答 `null`；
+- `launch` 与 `openConfig` 仍抛 `PlatformUnsupportedError`，路由答 `501 unsupported`；
+- 可执行位检查是平台适配器的注入点，测试不需要真实的 POSIX 文件模式。
+
 ### 其他平台
 
-非 Windows 返回 `kind: 'unsupported'` 的实现：
+除 `win32` / `darwin` / `linux` 外返回 `kind: 'unsupported'` 的实现：
 
 - 路径检查照常，因为它们只是文件系统事实；
+- `isLaunchable` 一律答 `false`：没有启动实现，就没有可启动的路径；
 - `launch` 与 `openConfig` 抛 `PlatformUnsupportedError`，路由答 `501 unsupported`；
 - `extractExeIcon` 答 `null`，依赖它的图标来源直接落空，最终显示通用字形。
 
-配置读取与设置页照常工作；入口仍按配置渲染，可执行文件不存在时照常隐藏。
-点开打开程序则会得到失败弹窗。
+配置读取与设置页照常工作：不属于当前平台的打开程序在视图里标为不可用，入口隐藏，
+配置其余部分照常加载。点开不可用的打开程序会得到失败弹窗。
 
 ### 不支持的能力
 

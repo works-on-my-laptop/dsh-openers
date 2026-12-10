@@ -1,8 +1,9 @@
 /**
  * The platform seam (R01.20). Launching, opening the config folder, icon
  * extraction, and path validation sit behind this interface so the config
- * model, the routes, and the UI never carry a Windows-only assumption; v1 ships
- * the Windows implementation only.
+ * model, the routes, and the UI never carry a Windows-only assumption. Each
+ * platform answers what it can launch (R03.2); implementations that cannot
+ * launch yet still answer the path questions.
  */
 
 /** Options common to every child process the platform starts. */
@@ -73,13 +74,25 @@ export type IconSpawnFn = (command: string, args: readonly string[], options: Ic
 /** The platform surface the Host depends on. */
 export interface Platform {
   /** Which implementation answered; `unsupported` still answers path checks. */
-  readonly kind: 'windows' | 'unsupported'
+  readonly kind: 'windows' | 'darwin' | 'linux' | 'unsupported'
   /** Whether `path` is absolute under this platform's rules. */
   isAbsolute(path: string): boolean
   /** Whether `path` names an existing directory. */
   isDirectory(path: string): boolean
   /** Whether `path` names an existing file. */
   isFile(path: string): boolean
+  /**
+   * Whether `path` exists at all, whatever its type. Validation asks this
+   * separately from `isLaunchable` so a missing path and an existing path this
+   * platform cannot launch get different reasons (R03.3).
+   */
+  exists(path: string): boolean
+  /**
+   * Whether this platform can start `path` (R03.2): an existing regular file on
+   * Windows, that or an existing `.app` directory on macOS, and an existing
+   * regular file with the executable bit on Linux.
+   */
+  isLaunchable(path: string): boolean
   /**
    * Start one opener that survives the Host exiting (R02.12), settling once it
    * exists.

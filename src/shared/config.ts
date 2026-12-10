@@ -49,8 +49,8 @@ export interface ConfigDocument {
 }
 
 /**
- * One opener as served to the Client: the configured fields plus whether its
- * executable existed when this view was read (R01.11).
+ * One opener as served to the Client: the configured fields plus whether this
+ * host can launch its target when the view was read (R01.11, R03.14).
  */
 export interface OpenerView extends Opener {
   available: boolean
@@ -80,10 +80,10 @@ export function defaultConfigDocument(): ConfigDocument {
 
 /**
  * Turn one document into the Client-facing view, marking every opener's
- * executable independently (R01.11).
+ * launchability independently (R01.11, R03.14).
  * @param document - the validated config document.
  * @param configPath - absolute path the document was read from.
- * @param isAvailable - whether one opener's executable exists.
+ * @param isAvailable - whether one opener's target can be launched on this host.
  * @returns the config view.
  */
 export function buildConfigView(

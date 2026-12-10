@@ -653,10 +653,16 @@ async function handleOpen(
     return
   }
   if (!opener.available) {
-    sendError(res, 404, 'opener-unavailable', `the executable of opener "${opener.id}" does not exist: ${opener.exe}`, {
-      openerId: opener.id,
-      exe: opener.exe,
-    })
+    sendError(
+      res,
+      404,
+      'opener-unavailable',
+      `opener "${opener.id}" cannot be launched on this platform: ${opener.exe}`,
+      {
+        openerId: opener.id,
+        exe: opener.exe,
+      },
+    )
     return
   }
   if (body.path === '' || !platform.isAbsolute(body.path)) {

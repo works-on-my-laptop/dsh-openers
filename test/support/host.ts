@@ -140,10 +140,22 @@ export interface FakePlatformOptions {
    * whose fixture belongs to another platform selects `posix` instead.
    */
   pathSemantics?: PathSemantics
+  /** Which `Platform.kind` the fake claims; defaults to `windows`. */
+  kind?: Platform['kind']
   /** Absolute paths that count as existing files. */
   files?: Iterable<string>
   /** Absolute paths that count as existing directories. */
   directories?: Iterable<string>
+  /**
+   * Paths that exist and can be launched in addition to `files`; a macOS `.app`
+   * directory is the case the route tests need.
+   */
+  launchable?: Iterable<string>
+  /**
+   * Paths that exist but cannot be launched here, such as another platform's
+   * executable. Overrides the default "every existing file is launchable" rule.
+   */
+  notLaunchable?: Iterable<string>
   /** Replace the default recording launcher, e.g. to reject. */
   launch?: (exe: string, argv: readonly string[], cwd: string) => Promise<void>
   /** Replace the default exe icon extractor, e.g. to answer PNG bytes or fail. */
@@ -161,14 +173,18 @@ export function createFakePlatform(options: FakePlatformOptions = {}): {
 } {
   const files = new Set(options.files ?? [])
   const directories = new Set(options.directories ?? [])
+  const launchable = new Set(options.launchable ?? [])
+  const notLaunchable = new Set(options.notLaunchable ?? [])
   const launches: LaunchCall[] = []
   const iconExtractions: string[] = []
   const openConfigs: string[] = []
   const platform: Platform = {
-    kind: 'windows',
+    kind: options.kind ?? 'windows',
     isAbsolute: options.pathSemantics === 'posix' ? isPosixAbsolute : isWindowsAbsolute,
     isDirectory: (path) => directories.has(path),
     isFile: (path) => files.has(path),
+    exists: (path) => files.has(path) || directories.has(path) || launchable.has(path) || notLaunchable.has(path),
+    isLaunchable: (path) => !notLaunchable.has(path) && (files.has(path) || launchable.has(path)),
     launch:
       options.launch ??
       (async (exe, argv, cwd) => {

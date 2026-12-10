@@ -21,7 +21,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, win32 } from 'node:path'
 import { isPngBytes } from '../png'
-import { isDirectory, isFile } from './checks'
+import { exists, isDirectory, isFile } from './checks'
 import { buildCommandLine } from './command-line'
 import type {
   IconSpawnFn,
@@ -453,6 +453,9 @@ export function createWindowsPlatform(options: WindowsPlatformOptions = {}): Pla
     isAbsolute: (path) => win32.isAbsolute(path),
     isDirectory,
     isFile,
+    exists,
+    // Windows launches existing regular files and nothing else (R03.2).
+    isLaunchable: isFile,
     launch: (exe, argv, cwd) => launchProcess(spawnImpl, env, exe, argv, cwd),
     extractExeIcon: (exe) => extractWindowsExeIcon(exe, { spawn: iconSpawnImpl, env }),
     openConfig: (directory) => openConfigWith(spawnImpl, env, directory),

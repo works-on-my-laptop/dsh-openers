@@ -299,7 +299,7 @@ describe('launch environment', () => {
 describe('non-Windows platforms (R01.20)', () => {
   it.each(['darwin', 'linux'] as const)('refuses to launch on %s with an unsupported failure', async (name) => {
     const platform = createPlatform(name)
-    expect(platform.kind).toBe('unsupported')
+    expect(platform.kind).toBe(name)
 
     await expect(platform.launch('C:\\apps\\Code.exe', [], 'C:\\workspace')).rejects.toBeInstanceOf(
       PlatformUnsupportedError,
