@@ -99,16 +99,24 @@ export function iconMediaType(path: string): string | undefined {
 }
 
 /**
- * Read an executable's cache identity.
- * @param path - absolute executable path.
- * @returns its modification time and size, or null when it is not a readable file.
+ * Read a launchable target's cache identity (R01.12, R03.9).
+ *
+ * A directory counts: on macOS the launchable target is the `.app` bundle itself,
+ * and refusing directories here would keep every bundle away from the icon
+ * extractor. A bundle's identity is its own modification time and entry size,
+ * which changes when the application is replaced; an icon swapped *inside* an
+ * existing bundle can therefore serve the cached one until the bundle changes.
+ * That is the same best-effort trade the cache already makes for files.
+ * @param path - absolute launchable path.
+ * @returns its modification time and size, or null when nothing readable is there.
  */
 export function statExeFile(path: string): ExeFileStat | null {
   try {
     const stat = statSync(path)
-    return stat.isFile() ? { mtimeMs: stat.mtimeMs, size: stat.size } : null
+    if (!stat.isFile() && !stat.isDirectory()) return null
+    return { mtimeMs: stat.mtimeMs, size: stat.size }
   } catch {
-    // Missing, unreadable, or a directory: no program icon either way.
+    // Missing, unreadable, or a special file: no program icon either way.
     return null
   }
 }
