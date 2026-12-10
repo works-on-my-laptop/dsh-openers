@@ -17,6 +17,11 @@
  * with a desktop session, so when neither `DISPLAY` nor `WAYLAND_DISPLAY` is set
  * the adapter refuses with `PlatformUnsupportedError` instead of starting a
  * helper that can only fail silently (R03.13).
+ *
+ * A program icon is only available for a `.desktop` target (R03.10): the entry's
+ * `Icon=` is resolved against the XDG data directories and `/usr/share/pixmaps`
+ * by `./xdg-icons`. Every other target answers no icon, which the icon chain
+ * renders as the generic glyph rather than an error.
  */
 import { spawn } from 'node:child_process'
 import { accessSync, constants } from 'node:fs'
@@ -26,8 +31,9 @@ import { DESKTOP_ENTRY_SUFFIX, readDesktopExecutable } from './desktop'
 import { launchEnvironment } from './environment'
 import { noDesktopSessionMessage } from './messages'
 import { startProcess } from './spawn'
-import type { Platform, ProcessOptions, SpawnFn } from './types'
+import type { Platform, ProcessOptions, ProgramIcon, SpawnFn } from './types'
 import { PlatformUnsupportedError } from './types'
+import { type DesktopIconFileSystem, readDesktopIcon } from './xdg-icons'
 
 /** The desktop session variables `xdg-open` needs at least one of (R03.13). */
 const DESKTOP_SESSION_ENV = ['DISPLAY', 'WAYLAND_DISPLAY'] as const
@@ -90,8 +96,10 @@ export interface LinuxPlatformOptions {
   readonly resolveDesktopEntry?: (path: string) => string | null
   /** Spawn seam for launching and opening the config folder; defaults to `node:child_process.spawn`. */
   readonly spawn?: SpawnFn
-  /** Base environment; defaults to `process.env`. Used for the launch and the desktop-session check. */
+  /** Base environment; defaults to `process.env`. Used for the launch, the desktop-session check, and icon lookup. */
   readonly env?: NodeJS.ProcessEnv
+  /** Icon filesystem seam; defaults to `node:fs` (R03.10). */
+  readonly iconFileSystem?: DesktopIconFileSystem
 }
 
 /**
@@ -161,6 +169,17 @@ export function createLinuxPlatform(options: LinuxPlatformOptions = {}): Platfor
   const env = options.env ?? process.env
 
   /**
+   * The icon a `.desktop` target names (R03.10). Only a desktop entry carries
+   * an `Icon=` key, so every other launchable target answers no icon.
+   * @param path - configured opener target.
+   * @returns the icon bytes and media type, or null when there is none.
+   */
+  function programIcon(path: string): ProgramIcon | null {
+    if (!path.endsWith(DESKTOP_ENTRY_SUFFIX)) return null
+    return readDesktopIcon(path, { env, fileSystem: options.iconFileSystem })
+  }
+
+  /**
    * The executable a launchable target names (R03.7). A plain path is its own
    * executable when it carries the executable bit; a `.desktop` entry is read
    * and counts only when its target is itself a launchable regular file.
@@ -182,8 +201,7 @@ export function createLinuxPlatform(options: LinuxPlatformOptions = {}): Platfor
     isFile: isFilePath,
     exists: existsPath,
     isLaunchable: (path) => launchTarget(path) !== null,
-    // Icon extraction arrives with the Linux implementation (R03.10).
-    extractProgramIcon: async () => null,
+    extractProgramIcon: async (launchable) => programIcon(launchable),
     launch: async (exe, argv, cwd) => {
       if (!exe.endsWith(DESKTOP_ENTRY_SUFFIX)) return launchProcess(spawnImpl, env, exe, argv, cwd)
       const target = resolveDesktop(exe)

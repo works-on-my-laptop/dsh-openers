@@ -61,6 +61,15 @@ export {
   type WindowsPlatformOptions,
   wmiLaunchFailureReason,
 } from './windows'
+export {
+  DEFAULT_XDG_DATA_DIRECTORIES,
+  type DesktopIconFileSystem,
+  type DesktopIconOptions,
+  nodeDesktopIconFileSystem,
+  readDesktopIcon,
+  readDesktopIconName,
+  XDG_PIXMAPS_DIRECTORY,
+} from './xdg-icons'
 
 /**
  * Choose the platform implementation (R03.1).
