@@ -25,7 +25,7 @@ dsh-openers（工作区打开方式）用你配置好的程序打开工作区。
 
 ```sh
 git clone https://github.com/works-on-my-laptop/dsh-openers.git
-cd dsh-openers
+cd dsh-openers   # 上一条命令克隆出来的目录
 pnpm install
 pnpm build
 dsh --profile web plugin add <克隆下来的仓库绝对路径>
