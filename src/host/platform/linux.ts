@@ -9,9 +9,9 @@
  * working directory. There is no Job object to escape on POSIX: `detached` gives
  * the child its own process group, `unref` drops the handle, and the launch
  * settles on `spawn` instead of waiting for exit, so closing the Host leaves the
- * application running (R03.6, R03.8). A `.desktop` target is not read for its
- * `Exec=` line here; it only ever reaches this adapter as a plain path, and the
- * locator arrives separately (R03.7).
+ * application running (R03.6, R03.8). A `.desktop` target is located first
+ * (R03.7): the entry only names the executable, and the opener's own template
+ * remains the only source of argv.
  *
  * Opening the config folder runs `xdg-open <directory>`. `xdg-open` only works
  * with a desktop session, so when neither `DISPLAY` nor `WAYLAND_DISPLAY` is set
@@ -22,6 +22,7 @@ import { spawn } from 'node:child_process'
 import { accessSync, constants } from 'node:fs'
 import { posix } from 'node:path'
 import { exists, isDirectory, isFile } from './checks'
+import { DESKTOP_ENTRY_SUFFIX, readDesktopExecutable } from './desktop'
 import { launchEnvironment } from './environment'
 import { noDesktopSessionMessage } from './messages'
 import { startProcess } from './spawn'
@@ -59,6 +60,17 @@ function hasDesktopSession(env: NodeJS.ProcessEnv): boolean {
   return DESKTOP_SESSION_ENV.some((name) => (env[name] ?? '') !== '')
 }
 
+/**
+ * The failure a `.desktop` launch reports when the entry locates no executable
+ * (R03.7). Validation normally marks such an opener unavailable first; the
+ * launch refuses anyway, so a stale entry cannot start something unintended.
+ * @param entry - the configured `.desktop` path.
+ * @returns a message naming the entry.
+ */
+function unresolvedDesktopEntryMessage(entry: string): string {
+  return `the desktop entry does not locate an absolute executable: ${entry}`
+}
+
 /** Default spawn: the real Node implementation, kept behind the SpawnFn seam. */
 const realSpawn: SpawnFn = (command, args, options) => spawn(command, args, options)
 
@@ -74,6 +86,8 @@ export interface LinuxPlatformOptions {
   readonly isDirectory?: (path: string) => boolean
   /** Executable-bit check; defaults to `accessSync(path, X_OK)`. */
   readonly isExecutable?: (path: string) => boolean
+  /** Desktop-entry locator; defaults to reading the file and resolving its executable (R03.7). */
+  readonly resolveDesktopEntry?: (path: string) => string | null
   /** Spawn seam for launching and opening the config folder; defaults to `node:child_process.spawn`. */
   readonly spawn?: SpawnFn
   /** Base environment; defaults to `process.env`. Used for the launch and the desktop-session check. */
@@ -142,18 +156,40 @@ export function createLinuxPlatform(options: LinuxPlatformOptions = {}): Platfor
   const isFilePath = options.isFile ?? isFile
   const isDirectoryPath = options.isDirectory ?? isDirectory
   const isExecutablePath = options.isExecutable ?? isExecutable
+  const resolveDesktop = options.resolveDesktopEntry ?? readDesktopExecutable
   const spawnImpl = options.spawn ?? realSpawn
   const env = options.env ?? process.env
+
+  /**
+   * The executable a launchable target names (R03.7). A plain path is its own
+   * executable when it carries the executable bit; a `.desktop` entry is read
+   * and counts only when its target is itself a launchable regular file.
+   * @param path - configured opener target.
+   * @returns the path to start, or null when this platform cannot start it.
+   */
+  function launchTarget(path: string): string | null {
+    if (!isFilePath(path)) return null
+    if (!path.endsWith(DESKTOP_ENTRY_SUFFIX)) return isExecutablePath(path) ? path : null
+    const target = resolveDesktop(path)
+    if (target === null) return null
+    return isFilePath(target) && isExecutablePath(target) ? target : null
+  }
+
   return {
     kind: 'linux',
     isAbsolute: options.isAbsolute ?? posix.isAbsolute,
     isDirectory: isDirectoryPath,
     isFile: isFilePath,
     exists: existsPath,
-    isLaunchable: (path) => isFilePath(path) && isExecutablePath(path),
+    isLaunchable: (path) => launchTarget(path) !== null,
     // Icon extraction arrives with the Linux implementation (R03.10).
     extractProgramIcon: async () => null,
-    launch: (exe, argv, cwd) => launchProcess(spawnImpl, env, exe, argv, cwd),
+    launch: async (exe, argv, cwd) => {
+      if (!exe.endsWith(DESKTOP_ENTRY_SUFFIX)) return launchProcess(spawnImpl, env, exe, argv, cwd)
+      const target = resolveDesktop(exe)
+      if (target === null) throw new Error(unresolvedDesktopEntryMessage(exe))
+      return launchProcess(spawnImpl, env, target, argv, cwd)
+    },
     openConfig: (directory) => openConfigWith(spawnImpl, env, directory),
   }
 }

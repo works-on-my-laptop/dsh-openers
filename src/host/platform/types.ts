@@ -101,8 +101,9 @@ export interface Platform {
   exists(path: string): boolean
   /**
    * Whether this platform can start `path` (R03.2): an existing regular file on
-   * Windows, that or an existing `.app` directory on macOS, and an existing
-   * regular file with the executable bit on Linux.
+   * Windows, that or an existing `.app` directory on macOS, and on Linux an
+   * existing regular file with the executable bit or a `.desktop` entry that
+   * locates one (R03.7).
    */
   isLaunchable(path: string): boolean
   /**

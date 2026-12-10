@@ -1,9 +1,9 @@
 /**
- * Linux adapter tests (R03.6, R03.8, R03.13). The launch and open-config cases
- * inject a recording spawn, so no process starts; the last describe is the
- * real-machine half and runs only on Linux.
+ * Linux adapter tests (R03.6, R03.7, R03.8, R03.13). The launch, `.desktop`, and
+ * open-config cases inject a recording spawn, so no process starts; the final
+ * two describes are the real-machine half and run only on Linux.
  */
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -11,6 +11,7 @@ import {
   createLinuxPlatform,
   PlatformUnsupportedError,
   type ProcessOptions,
+  readDesktopExecutable,
   type SpawnFn,
   XDG_OPEN_EXE,
 } from '../src/host/platform'
@@ -126,18 +127,111 @@ describe('Linux launcher (R03.6, R03.8)', () => {
 
     expect(unref).not.toHaveBeenCalled()
   })
+})
 
-  it('leaves a .desktop entry to the not-launchable judgement until the locator lands (R03.6)', () => {
-    const desktopEntry = '/usr/share/applications/code.desktop'
-    const executable = '/usr/bin/code'
+describe('Linux .desktop locator (R03.7)', () => {
+  const CWD = '/workspace/demo'
+  const ARGV = [CWD, '--reuse-window']
+
+  /**
+   * Write one real `.desktop` fixture and build an adapter whose path checks
+   * recognise the entry and the executable its content names. The reader stays
+   * the real one, so reading and parsing are covered together.
+   */
+  function desktopCase(content: string, executable: string, spawn?: SpawnFn) {
+    const directory = temporaryDirectory()
+    const entry = join(directory, 'demo.desktop')
+    writeFileSync(entry, content, 'utf8')
     const platform = createLinuxPlatform({
-      isFile: (path) => path === desktopEntry || path === executable,
-      // Desktop entries normally carry no executable bit; the adapter must not guess a locator.
+      isFile: (path) => path === entry || path === executable,
       isExecutable: (path) => path === executable,
+      spawn,
+      env: ENV,
+    })
+    return { entry, platform }
+  }
+
+  it('starts the executable named by TryExec when the entry has one', async () => {
+    const { spawn, calls, controls } = createSpawnSeam()
+    const { entry, platform } = desktopCase(
+      '[Desktop Entry]\nTryExec=/usr/bin/code\nExec=/usr/bin/other %F\n',
+      '/usr/bin/code',
+      spawn,
+    )
+
+    expect(platform.isLaunchable(entry)).toBe(true)
+    const launched = platform.launch(entry, ARGV, CWD)
+    controls[0]?.spawn?.()
+    await launched
+
+    expect(calls[0]?.command).toBe('/usr/bin/code')
+    expect(calls[0]?.args).toEqual(ARGV)
+  })
+
+  it('falls back to the first Exec token when TryExec is absent', async () => {
+    const { spawn, calls, controls } = createSpawnSeam()
+    const { entry, platform } = desktopCase('[Desktop Entry]\nExec=/usr/bin/code %U\n', '/usr/bin/code', spawn)
+
+    expect(platform.isLaunchable(entry)).toBe(true)
+    const launched = platform.launch(entry, ARGV, CWD)
+    controls[0]?.spawn?.()
+    await launched
+
+    expect(calls[0]?.command).toBe('/usr/bin/code')
+    expect(calls[0]?.args).toEqual(ARGV)
+  })
+
+  it('removes the quotes around a quoted Exec path that contains spaces', async () => {
+    const executable = '/opt/Visual Studio Code/bin/code'
+    const { spawn, calls, controls } = createSpawnSeam()
+    const { entry, platform } = desktopCase(`[Desktop Entry]\nExec="${executable}" %F\n`, executable, spawn)
+
+    expect(platform.isLaunchable(entry)).toBe(true)
+    const launched = platform.launch(entry, ARGV, CWD)
+    controls[0]?.spawn?.()
+    await launched
+
+    expect(calls[0]?.command).toBe(executable)
+    expect(calls[0]?.args).toEqual(ARGV)
+  })
+
+  it('never forwards the field codes in Exec as arguments', async () => {
+    const { spawn, calls, controls } = createSpawnSeam()
+    const { entry, platform } = desktopCase(
+      '[Desktop Entry]\nExec=/usr/bin/code --reuse-window %F %u %i %c %k\n',
+      '/usr/bin/code',
+      spawn,
+    )
+
+    expect(platform.isLaunchable(entry)).toBe(true)
+    const launched = platform.launch(entry, ARGV, CWD)
+    controls[0]?.spawn?.()
+    await launched
+
+    expect(calls[0]?.command).toBe('/usr/bin/code')
+    expect(calls[0]?.args).toEqual(ARGV)
+    expect(calls[0]?.args.join(' ')).not.toContain('%')
+  })
+
+  it('marks an entry unlaunchable and refuses to start it when no absolute executable is located', async () => {
+    const { spawn, calls } = createSpawnSeam()
+    const { entry, platform } = desktopCase('[Desktop Entry]\nExec=code %F\n', '/usr/bin/code', spawn)
+
+    expect(platform.isLaunchable(entry)).toBe(false)
+    await expect(platform.launch(entry, ARGV, CWD)).rejects.toThrow('does not locate an absolute executable')
+    expect(calls).toHaveLength(0)
+  })
+
+  it('marks an entry unlaunchable when the executable it locates is missing', () => {
+    const directory = temporaryDirectory()
+    const entry = join(directory, 'demo.desktop')
+    writeFileSync(entry, '[Desktop Entry]\nExec=/usr/bin/gone %F\n', 'utf8')
+    const platform = createLinuxPlatform({
+      isFile: (path) => path === entry,
+      isExecutable: () => true,
     })
 
-    expect(platform.isLaunchable(desktopEntry)).toBe(false)
-    expect(platform.isLaunchable(executable)).toBe(true)
+    expect(platform.isLaunchable(entry)).toBe(false)
   })
 })
 
@@ -230,5 +324,41 @@ describe('Linux real-machine launch (R03.6, R03.8)', () => {
       )
     },
     15_000,
+  )
+})
+
+describe('Linux real-machine .desktop locator (R03.7)', () => {
+  // /usr/share/applications exists only on Linux; there is no equivalent to read
+  // on Windows or macOS, so this evidence is skipped nowhere else and never on
+  // Linux, where finding no usable entry is a failure rather than a skip.
+  it.skipIf(process.platform !== 'linux')(
+    'resolves a real /usr/share/applications entry to an executable that exists',
+    () => {
+      const directory = '/usr/share/applications'
+      const entries = readdirSync(directory)
+        .filter((name) => name.endsWith('.desktop'))
+        .map((name) => join(directory, name))
+      expect(entries.length, `no .desktop files under ${directory}`).toBeGreaterThan(0)
+
+      const resolved = entries
+        .map((entry) => ({ entry, exe: readDesktopExecutable(entry) }))
+        .filter((candidate): candidate is { entry: string; exe: string } => candidate.exe !== null)
+      expect(
+        resolved.length,
+        `none of the ${entries.length} .desktop files under ${directory} locates an absolute executable`,
+      ).toBeGreaterThan(0)
+
+      const platform = createLinuxPlatform()
+      const launchable = resolved.filter((candidate) => platform.isLaunchable(candidate.entry))
+      expect(
+        launchable.length,
+        `the adapter accepts none of the ${resolved.length} resolvable .desktop files under ${directory}`,
+      ).toBeGreaterThan(0)
+
+      const sample = launchable[0]
+      if (sample === undefined) throw new Error('unreachable: launchable is not empty')
+      expect(existsSync(sample.exe), `${sample.entry} resolved to ${sample.exe}, which does not exist`).toBe(true)
+      expect(platform.isFile(sample.exe)).toBe(true)
+    },
   )
 })

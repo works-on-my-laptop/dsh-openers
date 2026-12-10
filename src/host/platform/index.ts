@@ -15,6 +15,7 @@ import { createWindowsPlatform } from './windows'
 
 export { buildCommandLine } from './command-line'
 export { createDarwinPlatform, type DarwinPlatformOptions } from './darwin'
+export { DESKTOP_ENTRY_SUFFIX, readDesktopExecutable, resolveDesktopExecutable } from './desktop'
 export { createLinuxPlatform, type LinuxPlatformOptions, XDG_OPEN_EXE } from './linux'
 export {
   noDesktopSessionMessage,
