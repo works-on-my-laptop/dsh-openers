@@ -77,13 +77,20 @@ describe('.desktop locator (R03.7)', () => {
     expect(resolveDesktopExecutable('[Desktop Entry]\nExec=./bin/code\n')).toBeNull()
   })
 
-  it('does not fall back to Exec when TryExec carries a bare command name', () => {
-    // A deliberate trade-off: TryExec wins by presence, and this locator never
-    // searches PATH, so the entry is reported as not launchable instead of
-    // silently starting the program named by Exec.
+  it('falls back to Exec when TryExec carries a bare command name', () => {
+    // TryExec is preferred, but a bare command name is not an answer this locator
+    // can use — it never searches PATH. Falling through keeps entries like
+    // LibreOffice's (`TryExec=libreoffice`, `Exec=/usr/bin/libreoffice`) usable
+    // instead of disqualifying them on a key that could not have been resolved.
     const content = ['[Desktop Entry]', 'TryExec=code', 'Exec=/usr/bin/code %F'].join('\n')
 
-    expect(resolveDesktopExecutable(content)).toBeNull()
+    expect(resolveDesktopExecutable(content)).toBe('/usr/bin/code')
+  })
+
+  it('still prefers TryExec when both keys carry an absolute path', () => {
+    const content = ['[Desktop Entry]', 'TryExec=/opt/code/bin/code', 'Exec=/usr/bin/code %F'].join('\n')
+
+    expect(resolveDesktopExecutable(content)).toBe('/opt/code/bin/code')
   })
 
   it('treats an empty TryExec as absent', () => {

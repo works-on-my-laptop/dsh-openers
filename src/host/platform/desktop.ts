@@ -107,21 +107,30 @@ function readLaunchKeys(content: string): LaunchKeys {
 /**
  * Resolve the executable a `.desktop` file locates (R03.7).
  *
- * `TryExec` wins whenever it carries a value; an empty one counts as absent.
- * Otherwise the first token of `Exec=` is used, with one pair of surrounding
- * quotes removed. Nothing after that token — field codes included — is read,
- * because argv always comes from the opener's own template. A bare command name
- * or a relative path is not a usable answer, so the result is `null`.
+ * `TryExec` is tried first, then the first token of `Exec=`, with one pair of
+ * surrounding quotes removed. A candidate that is not an absolute path is not an
+ * answer — this locator never searches `PATH` — so a `TryExec` carrying a bare
+ * command name falls through to `Exec` instead of disqualifying the whole entry.
+ * Nothing after the first token, field codes included, is ever read, because argv
+ * always comes from the opener's own template.
  * @param content - whole `.desktop` file contents.
  * @returns the absolute executable path, or null when the entry locates none.
  */
 export function resolveDesktopExecutable(content: string): string | null {
   const { tryExec, exec } = readLaunchKeys(content)
-  const command = tryExec !== undefined && tryExec !== '' ? tryExec : exec
+  return absoluteToken(tryExec) ?? absoluteToken(exec)
+}
+
+/**
+ * Read one key's first token when it is an absolute path.
+ * @param command - raw `TryExec` / `Exec` value, or undefined when absent.
+ * @returns the absolute executable path, or null when this key locates none.
+ */
+function absoluteToken(command: string | undefined): string | null {
   if (command === undefined) return null
   const token = firstToken(command)
-  if (token === null) return null
-  return posix.isAbsolute(token) ? token : null
+  if (token === null || !posix.isAbsolute(token)) return null
+  return token
 }
 
 /**
