@@ -14,6 +14,7 @@
  * every write, so two tabs cannot silently overwrite each other.
  */
 import { dirname } from 'node:path'
+import { isApplicationBundle } from '../shared/application-bundle'
 import { buildArgv } from '../shared/args'
 import type { ConfigDocument, Opener } from '../shared/config'
 import { unquotePath } from '../shared/path-text'
@@ -407,7 +408,7 @@ async function handleOpeners(
       const opener: Opener = { id, ...validated.opener }
       return { ok: true, openers: [...document.openers, opener], value: opener }
     })
-    sendOpenerMutation(res, result, 201)
+    sendOpenerMutation(res, result, 201, platform)
     return
   }
 
@@ -458,7 +459,7 @@ async function handleOpeners(
         value: opener,
       }
     })
-    sendOpenerMutation(res, result, 200)
+    sendOpenerMutation(res, result, 200, platform)
     return
   }
 
@@ -483,7 +484,12 @@ async function handleOpeners(
 }
 
 /** Answer one successful opener create or edit, and its domain failures. */
-function sendOpenerMutation(res: DshHostResponse, result: MutationResult<Opener>, status: number): void {
+function sendOpenerMutation(
+  res: DshHostResponse,
+  result: MutationResult<Opener>,
+  status: number,
+  platform: Platform,
+): void {
   if (!result.ok) {
     sendMutationFailure(res, result)
     return
@@ -493,7 +499,32 @@ function sendOpenerMutation(res: DshHostResponse, result: MutationResult<Opener>
     sendError(res, 500, 'config-invalid', 'the written opener is missing from the adopted view')
     return
   }
-  sendJson(res, status, { opener, revision: result.view.revision })
+  // R03.5: a macOS bundle is launched through `open -a`, which forwards the
+  // workspace but not the argument template. The save still succeeds; the
+  // marker is what lets the Client show that the template will not be used.
+  const argsIgnored = ignoresArgumentTemplate(platform, opener)
+  sendJson(res, status, {
+    opener,
+    revision: result.view.revision,
+    ...(argsIgnored ? { argsIgnored: true } : {}),
+  })
+}
+
+/**
+ * Whether one saved opener's argument template is ignored by its launch form
+ * (R03.5): only a macOS application bundle is handed to `open -a`, and only a
+ * non-empty template is worth warning about.
+ * @param platform - the platform that will launch this opener.
+ * @param opener - the opener that was just stored.
+ * @returns whether the write answer should carry `argsIgnored: true`.
+ */
+function ignoresArgumentTemplate(platform: Platform, opener: Opener): boolean {
+  return (
+    platform.kind === 'darwin' &&
+    opener.args.length > 0 &&
+    isApplicationBundle(opener.exe) &&
+    platform.isDirectory(opener.exe)
+  )
 }
 
 /** One `opener-not-found` domain rejection for an unknown id. */

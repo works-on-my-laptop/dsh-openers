@@ -22,6 +22,7 @@
   "openers.form.exeHint": "An absolute path, for example D:\\apps\\App\\App.exe.",
   "openers.form.args": "Arguments",
   "openers.form.argsHint": "One argument per line. {path} is replaced with the workspace directory; when no argument contains {path}, the directory is appended.",
+  "openers.form.argsIgnoredBundle": "A macOS app bundle ignores this argument template when it launches.",
   "openers.form.icon": "Icon (optional)",
   "openers.form.iconHint": "png, jpg, jpeg, webp, svg, ico, or exe. Leave blank to use the application icon.",
   "openers.form.iconPreview": "Icon preview",

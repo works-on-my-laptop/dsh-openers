@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  argsIgnoredForBundle,
   argsToText,
   describeOpenerFailure,
   emptyOpenerForm,
@@ -79,6 +80,15 @@ describe('opener form conversion (R01.9, R01.10)', () => {
         enabled: true,
       }),
     ).toEqual({ name: 'Code', exe: 'C:\\apps\\Code.exe', args: [], icon: 'C:\\icons\\code.png', enabled: true })
+  })
+})
+
+describe('bundle argument warning (R03.5)', () => {
+  it('warns only for a .app target with a non-empty template', () => {
+    expect(argsIgnoredForBundle({ exe: '/Applications/Code.app', argsText: '{path}' })).toBe(true)
+    expect(argsIgnoredForBundle({ exe: '"/Applications/Code.app"', argsText: '--wait' })).toBe(true)
+    expect(argsIgnoredForBundle({ exe: '/Applications/Code.app', argsText: '' })).toBe(false)
+    expect(argsIgnoredForBundle({ exe: '/usr/local/bin/code', argsText: '{path}' })).toBe(false)
   })
 })
 

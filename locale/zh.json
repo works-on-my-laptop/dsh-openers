@@ -22,6 +22,7 @@
   "openers.form.exeHint": "绝对路径，例如 D:\\apps\\App\\App.exe。",
   "openers.form.args": "参数",
   "openers.form.argsHint": "一行一个参数。{path} 会替换为工作区目录；没有任何参数包含 {path} 时会自动追加目录。",
+  "openers.form.argsIgnoredBundle": "macOS 应用套件启动时会忽略这里的参数模板。",
   "openers.form.icon": "图标（可选）",
   "openers.form.iconHint": "支持 png、jpg、jpeg、webp、svg、ico、exe，留空使用应用图标。",
   "openers.form.iconPreview": "图标预览",

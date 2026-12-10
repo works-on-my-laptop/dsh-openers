@@ -14,7 +14,12 @@ import { type Platform, PlatformUnsupportedError } from './types'
 import { createWindowsPlatform } from './windows'
 
 export { buildCommandLine } from './command-line'
-export { createDarwinPlatform, type DarwinPlatformOptions } from './darwin'
+export {
+  createDarwinPlatform,
+  type DarwinPlatformOptions,
+  OPEN_APPLICATION_FLAG,
+  OPEN_EXE,
+} from './darwin'
 export { DESKTOP_ENTRY_SUFFIX, readDesktopExecutable, resolveDesktopExecutable } from './desktop'
 export { createLinuxPlatform, type LinuxPlatformOptions, XDG_OPEN_EXE } from './linux'
 export {

@@ -12,6 +12,7 @@ import type { OpenerField } from '../shared/opener-fields'
 import { createOpener, removeOpener, updateOpener } from './config-store'
 import { backdropMouseDown, trapKeyDown } from './dialog-focus'
 import {
+  argsIgnoredForBundle,
   describeOpenerFailure,
   emptyOpenerForm,
   type OpenerFailureCopy,
@@ -166,6 +167,11 @@ export function OpenerFormDialog({ t, opener, onClose }: OpenerFormDialogProps):
               onChange={(event: ChangeEvent<HTMLTextAreaElement>) => change({ argsText: event.target.value })}
             />
             <span className="dsh-openers-hint">{t('openers.form.argsHint')}</span>
+            {argsIgnoredForBundle(values) ? (
+              <span className="dsh-openers-hint" role="status">
+                {t('openers.form.argsIgnoredBundle')}
+              </span>
+            ) : null}
           </label>
           {fieldError('args')}
 

@@ -148,6 +148,109 @@ describe('opener validation uses platform launchability (R03.3)', () => {
   })
 })
 
+/** Send one opener edit to the real PUT route. */
+function putOpener(routes: readonly DshHost.Route[], id: string, overrides: Record<string, unknown> = {}) {
+  const body = {
+    revision: 3,
+    name: 'VS Code',
+    exe: '/Applications/Visual Studio Code.app',
+    args: ['{path}'],
+    icon: null,
+    enabled: true,
+    ...overrides,
+  }
+  return request(routeAt(routes, OPENERS_ROUTE), {
+    method: 'PUT',
+    url: `${OPENERS_ROUTE}/${encodeURIComponent(id)}`,
+    headers: { 'content-type': 'application/json; charset=utf-8' },
+    body: JSON.stringify(body),
+  })
+}
+
+describe('macOS bundle argument warning (R03.5)', () => {
+  const APPLICATION = '/Applications/Visual Studio Code.app'
+  const EXECUTABLE = '/usr/local/bin/code'
+
+  it('saves a bundle with a non-empty template and marks the ignored arguments', async () => {
+    const { platform } = createFakePlatform({
+      kind: 'darwin',
+      pathSemantics: 'posix',
+      directories: [APPLICATION],
+      launchable: [APPLICATION],
+    })
+    const { routes } = mountWith(platform)
+
+    const { response, body } = await postOpener(routes, { exe: APPLICATION, args: ['{path}', '--reuse-window'] })
+
+    expect(response.statusCode).toBe(201)
+    expect(JSON.parse(body())).toMatchObject({
+      opener: { exe: APPLICATION, args: ['{path}', '--reuse-window'] },
+      argsIgnored: true,
+    })
+  })
+
+  it('marks the ignored arguments on an edit too', async () => {
+    const { platform } = createFakePlatform({
+      kind: 'darwin',
+      pathSemantics: 'posix',
+      directories: [APPLICATION],
+      launchable: [APPLICATION],
+    })
+    const { routes } = mountWith(platform, [
+      { id: 'bundle', name: 'VS Code', exe: APPLICATION, args: [], icon: null, enabled: true },
+    ])
+
+    const { response, body } = await putOpener(routes, 'bundle')
+
+    expect(response.statusCode).toBe(200)
+    expect(JSON.parse(body())).toMatchObject({ opener: { id: 'bundle' }, argsIgnored: true })
+  })
+
+  it('does not mark a bundle with an empty template', async () => {
+    const { platform } = createFakePlatform({
+      kind: 'darwin',
+      pathSemantics: 'posix',
+      directories: [APPLICATION],
+      launchable: [APPLICATION],
+    })
+    const { routes } = mountWith(platform)
+
+    const { response, body } = await postOpener(routes, { exe: APPLICATION, args: [] })
+
+    expect(response.statusCode).toBe(201)
+    expect(JSON.parse(body())).not.toHaveProperty('argsIgnored')
+  })
+
+  it('does not mark a regular executable, whose template still applies', async () => {
+    const { platform } = createFakePlatform({
+      kind: 'darwin',
+      pathSemantics: 'posix',
+      files: [EXECUTABLE],
+    })
+    const { routes } = mountWith(platform)
+
+    const { response, body } = await postOpener(routes, { exe: EXECUTABLE, args: ['{path}'] })
+
+    expect(response.statusCode).toBe(201)
+    expect(JSON.parse(body())).not.toHaveProperty('argsIgnored')
+  })
+
+  it('does not mark a .app directory on a platform that does not use bundles', async () => {
+    const { platform } = createFakePlatform({
+      kind: 'linux',
+      pathSemantics: 'posix',
+      directories: [APPLICATION],
+      launchable: [APPLICATION],
+    })
+    const { routes } = mountWith(platform)
+
+    const { response, body } = await postOpener(routes, { exe: APPLICATION, args: ['{path}'] })
+
+    expect(response.statusCode).toBe(201)
+    expect(JSON.parse(body())).not.toHaveProperty('argsIgnored')
+  })
+})
+
 describe('localized reasons (R03.3)', () => {
   it('ships different copy for not-found and not-launchable in both languages', () => {
     expect(en['openers.error.reason.not-launchable']).not.toBe(en['openers.error.reason.not-found'])

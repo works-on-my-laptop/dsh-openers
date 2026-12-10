@@ -296,29 +296,29 @@ describe('launch environment', () => {
   })
 })
 
-describe('non-Windows platforms (R01.20)', () => {
-  it('refuses to launch on darwin with an unsupported failure', async () => {
-    const platform = createPlatform('darwin')
-    expect(platform.kind).toBe('darwin')
+describe('platforms with no implementation (R01.20, R03.1)', () => {
+  it('refuses to launch with an unsupported failure', async () => {
+    const platform = createPlatform('freebsd')
+    expect(platform.kind).toBe('unsupported')
 
-    await expect(platform.launch('C:\\apps\\Code.exe', [], 'C:\\workspace')).rejects.toBeInstanceOf(
+    await expect(platform.launch('/usr/local/bin/code', [], '/workspace')).rejects.toBeInstanceOf(
       PlatformUnsupportedError,
     )
-    await expect(platform.launch('/Applications/Code.app', [], '/workspace')).rejects.toMatchObject({
+    await expect(platform.launch('/usr/local/bin/code', [], '/workspace')).rejects.toMatchObject({
       code: 'unsupported',
-      message: expect.stringContaining('darwin'),
+      message: expect.stringContaining('freebsd'),
     })
   })
 
-  it('refuses to open the config folder on an unsupported platform', async () => {
-    const platform = createPlatform('darwin')
+  it('refuses to open the config folder', async () => {
+    const platform = createPlatform('freebsd')
 
-    await expect(platform.openConfig('/Users/demo/.dsh/plugins/dsh-openers')).rejects.toBeInstanceOf(
+    await expect(platform.openConfig('/home/demo/.dsh/plugins/dsh-openers')).rejects.toBeInstanceOf(
       PlatformUnsupportedError,
     )
-    await expect(platform.openConfig('/Users/demo/.dsh/plugins/dsh-openers')).rejects.toMatchObject({
+    await expect(platform.openConfig('/home/demo/.dsh/plugins/dsh-openers')).rejects.toMatchObject({
       code: 'unsupported',
-      message: expect.stringContaining('darwin'),
+      message: expect.stringContaining('freebsd'),
     })
   })
 
