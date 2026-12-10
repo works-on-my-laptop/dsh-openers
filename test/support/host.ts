@@ -2,7 +2,6 @@
  * Fake Host context and request/response plumbing shared by the Host route
  * tests. Everything here is offline: no listener, no socket, no real spawn.
  */
-import { isAbsolute } from 'node:path'
 import type { Platform } from '../../src/host/platform'
 
 export interface FakeResponse {
@@ -95,6 +94,38 @@ export async function request(route: DshHost.Route, init: RequestInit) {
   return { response, body: () => body(), bytes: () => bytes() }
 }
 
+/**
+ * The rules a fake platform judges paths by: those of the platform it claims to
+ * be. Tests pick the rules their fixtures were written for instead of letting the
+ * OS running the suite decide.
+ */
+export type PathSemantics = 'windows' | 'posix'
+
+/** A drive letter followed by either path separator, the one Windows absolute form that has no prefix. */
+const WINDOWS_DRIVE_PATHS = /^[A-Za-z]:[\\/]/
+
+/**
+ * Judge one path with Windows rules, as `node:path.win32.isAbsolute` does: a
+ * rooted path (leading `\` or `/`, which covers UNC shares and device paths) or a
+ * drive letter followed by a separator. Nothing relative, and a bare `C:` is
+ * drive-relative, not absolute.
+ * @param path - path to judge.
+ * @returns whether Windows calls it absolute.
+ */
+function isWindowsAbsolute(path: string): boolean {
+  if (path.startsWith('\\') || path.startsWith('/')) return true
+  return WINDOWS_DRIVE_PATHS.test(path)
+}
+
+/**
+ * Judge one path with POSIX rules: only a leading `/` is absolute.
+ * @param path - path to judge.
+ * @returns whether POSIX calls it absolute.
+ */
+function isPosixAbsolute(path: string): boolean {
+  return path.startsWith('/')
+}
+
 /** One launch the fake platform observed. */
 export interface LaunchCall {
   exe: string
@@ -103,6 +134,12 @@ export interface LaunchCall {
 }
 
 export interface FakePlatformOptions {
+  /**
+   * Path rules `isAbsolute` applies. Defaults to `windows`, because the fake
+   * answers as a Windows Host and every existing fixture is `C:\`-shaped; a test
+   * whose fixture belongs to another platform selects `posix` instead.
+   */
+  pathSemantics?: PathSemantics
   /** Absolute paths that count as existing files. */
   files?: Iterable<string>
   /** Absolute paths that count as existing directories. */
@@ -129,7 +166,7 @@ export function createFakePlatform(options: FakePlatformOptions = {}): {
   const openConfigs: string[] = []
   const platform: Platform = {
     kind: 'windows',
-    isAbsolute: (path) => isAbsolute(path),
+    isAbsolute: options.pathSemantics === 'posix' ? isPosixAbsolute : isWindowsAbsolute,
     isDirectory: (path) => directories.has(path),
     isFile: (path) => files.has(path),
     launch:
