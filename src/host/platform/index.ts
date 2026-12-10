@@ -21,6 +21,22 @@ export {
   OPEN_EXE,
 } from './darwin'
 export { DESKTOP_ENTRY_SUFFIX, readDesktopExecutable, resolveDesktopExecutable } from './desktop'
+export {
+  type BundleIconFileSystem,
+  type BundleIconOptions,
+  ICNS_PNG_RECORD_PRIORITY,
+  ICNS_SUFFIX,
+  type InfoPlistReader,
+  nodeBundleIconFileSystem,
+  PLUTIL_CONVERT_ARGS,
+  PLUTIL_EXE,
+  type PlistDocumentOptions,
+  readBundleIcon,
+  readBundleIconName,
+  readIcnsPng,
+  readPlistDocument,
+  resolveBundleIconPath,
+} from './icns'
 export { createLinuxPlatform, type LinuxPlatformOptions, XDG_OPEN_EXE } from './linux'
 export {
   noDesktopSessionMessage,

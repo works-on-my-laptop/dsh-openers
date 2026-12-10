@@ -1,5 +1,6 @@
 /**
- * macOS implementation of the platform seam (R03.1, R03.2, R03.4, R03.8, R03.13).
+ * macOS implementation of the platform seam (R03.1, R03.2, R03.4, R03.8, R03.9,
+ * R03.13).
  *
  * Path checks follow POSIX rules. A launchable target is an existing regular
  * file — an executable, which keeps argument templates working — or an existing
@@ -14,12 +15,18 @@
  * so the child is detached and the launch does not wait for it (R03.8).
  *
  * Opening the config folder runs `open <directory>` (R03.13).
+ *
+ * A program icon only exists for the bundle form (R03.9): `./icns` reads the
+ * icon the bundle's `Info.plist` names and picks its highest-priority PNG
+ * record. Anything else answers no icon, which the icon chain renders as the
+ * generic glyph.
  */
 import { spawn } from 'node:child_process'
 import { posix } from 'node:path'
 import { isApplicationBundle } from '../../shared/application-bundle'
 import { exists, isDirectory, isFile } from './checks'
 import { launchEnvironment } from './environment'
+import { type BundleIconFileSystem, type InfoPlistReader, readBundleIcon, readPlistDocument } from './icns'
 import { startProcess } from './spawn'
 import type { Platform, ProcessOptions, SpawnFn } from './types'
 
@@ -46,6 +53,10 @@ export interface DarwinPlatformOptions {
   readonly spawn?: SpawnFn
   /** Base environment; defaults to `process.env`. */
   readonly env?: NodeJS.ProcessEnv
+  /** Info.plist reader for icon extraction (R03.9); defaults to `plutil -convert xml1`. */
+  readonly readInfoPlist?: InfoPlistReader
+  /** Bundle filesystem seam for icon extraction (R03.9); defaults to `node:fs`. */
+  readonly iconFileSystem?: BundleIconFileSystem
 }
 
 /**
@@ -107,6 +118,7 @@ export function createDarwinPlatform(options: DarwinPlatformOptions = {}): Platf
   const isDirectoryPath = options.isDirectory ?? isDirectory
   const spawnImpl = options.spawn ?? realSpawn
   const env = options.env ?? process.env
+  const readInfoPlist = options.readInfoPlist ?? ((plistPath: string) => readPlistDocument(plistPath, { env }))
 
   /**
    * Whether a path names a real application bundle (R03.2): the suffix alone is
@@ -125,8 +137,15 @@ export function createDarwinPlatform(options: DarwinPlatformOptions = {}): Platf
     isFile: isFilePath,
     exists: existsPath,
     isLaunchable: (path) => isFilePath(path) || isBundle(path),
-    // Icon extraction arrives with the macOS implementation (R03.9).
-    extractProgramIcon: async () => null,
+    // R03.9: a bundle's own icon lives in the icns its Info.plist names. A
+    // regular executable has no bundle icon, so it answers no icon here.
+    extractProgramIcon: (launchable) =>
+      isBundle(launchable)
+        ? readBundleIcon(launchable, {
+            readInfoPlist,
+            fileSystem: options.iconFileSystem,
+          })
+        : Promise.resolve(null),
     launch: async (exe, argv, cwd) => {
       // R03.4: an existing .app directory starts through LaunchServices with the
       // workspace as the one thing to open; the configured argument template has
