@@ -28,10 +28,10 @@ git clone https://github.com/works-on-my-laptop/dsh-openers.git
 cd dsh-openers
 pnpm install
 pnpm build
-dsh --profile web plugin add <克隆下来的仓库绝对路径>
+dsh --profile web plugin add .
 ```
 
-最后一行换成你克隆下来的仓库路径（Windows 路径，例如 `D:\dev\dsh-openers`）；路径里有空格时用引号包起来。
+最后一行在仓库目录里执行，`.` 就是当前目录；profile 不叫 `web` 的话把 `--profile web` 换成你的 profile 名。
 装好后重启 `dsh web`，或者在插件页把 dsh-openers 停用再启用一次。
 
 等上架 npm 之后，可以直接 `dsh --profile web plugin add dsh-openers` 安装，不用克隆与构建。
