@@ -111,17 +111,17 @@ ctx.contextMenus.open({ kind: 'dsh-openers.openers', value: { path } }, point)
 
 | 方法 | 路径 | 请求 | 成功响应 |
 | --- | --- | --- | --- |
-| `GET` | `/dsh-openers/config` | 无 | `200` 配置视图：`revision`、`configPath`、`entries`、`openers[]`（每条带 `available`） |
+| `GET` | `/dsh-openers/config` | 无 | `200` 配置视图：`revision`、`configPath`、`platform`、`entries`、`openers[]`（每条带 `available`） |
 | `PUT` | `/dsh-openers/entries` | `{revision, entries: {headerButton, heroButton, sessionHeader, workspaceRow}}` | `200` 新配置视图 |
 | `PUT` | `/dsh-openers/order` | `{revision, ids: [...]}`，`ids` 必须恰好是当前全部 id | `200` 新配置视图 |
-| `POST` | `/dsh-openers/openers` | `{revision, name, exe, args, icon, enabled}` | `201` `{opener, revision}` |
-| `PUT` | `/dsh-openers/openers/:id` | 与新建相同 | `200` `{opener, revision}` |
+| `POST` | `/dsh-openers/openers` | `{revision, name, exe, args, icon, enabled}` | `201` `{opener, revision}`；套件形态忽略参数模板时带 `argsIgnored: true` |
+| `PUT` | `/dsh-openers/openers/:id` | 与新建相同 | `200` `{opener, revision}`；同上 |
 | `DELETE` | `/dsh-openers/openers/:id` | `{revision}` | `200` `{revision}` |
 | `PUT` | `/dsh-openers/openers/:id/enabled` | `{revision, enabled}` | `200` 新配置视图 |
 | `POST` | `/dsh-openers/open` | `{openerId, path}` | `200` `{opened: true}` |
 | `POST` | `/dsh-openers/open-config` | 无；忽略任何客户端路径 | `200` `{opened: true}` |
 | `GET` | `/dsh-openers/icon/:id` | 无 | `200` 图标字节；没有图标时 `404`；非 Windows 上 `icon` 是 `.exe` 时 `204` |
-| `GET` | `/dsh-openers/icon-preview?exe=…&icon=…` | 查询参数 | `200` 图标字节；没有图标或参数不合法时 `404` |
+| `GET` | `/dsh-openers/icon-preview?exe=…&icon=…` | 查询参数 | `200` 图标字节；没有图标、参数不合法或 `exe` 不是可启动目标时 `404` |
 
 常见失败：
 
@@ -249,8 +249,10 @@ ctx.contextMenus.open({ kind: 'dsh-openers.openers', value: { path } }, point)
 都无条件指向图标 URL，204 表示「这里本来就没有图」，`<img>` 仍落通用字形。其余没有图标的原因仍然是 `404`。
 
 表单预览走 `GET /dsh-openers/icon-preview?exe=…&icon=…`：参数按已保存的打开程序同样处理——
-去掉成对引号、只接受绝对路径、只接受受支持的扩展名——然后走同一条图标链、同一套响应头与缓存。
-因此预览不会反射任意文件内容。
+去掉成对引号、`exe` 必须是存在的绝对路径且是该平台可启动的目标（`.app` 套件是目录也能预览）、
+图标只接受绝对路径与受支持的扩展名——然后走同一条图标链、同一套响应头与缓存。预览也遵守
+R03.12：非 Windows 上 `.exe` 图标按「未配置」处理，继续找程序图标，不会去提取它。因此预览不会
+反射任意文件内容。
 
 ### 缓存
 
