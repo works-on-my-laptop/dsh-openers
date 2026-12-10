@@ -1,18 +1,24 @@
-# Code gate on every push to main and every pull request: typecheck, lint, build, test.
+# Code gate on every branch push, every pull request and manual dispatch:
+# typecheck, lint, build, test.
 #
-# Runs on windows-latest on purpose. v1 supports Windows only: launching, exe icon
-# extraction, and open-config all go through the win32 adapter, and the tests pin win32
-# path semantics. A Linux run would exercise a different adapter and could still be green,
-# so it would prove nothing about the platform users actually run.
+# The same `pnpm check` runs once per platform — windows-latest, ubuntu-latest and
+# macos-latest — because the plugin ships a launcher for each of them. Every leg is a
+# real machine, not an emulation, so each platform's own code path is what actually
+# executes there. No leg is skipped, given a platform-specific command, or allowed to
+# fail on its own: a red leg is a red build.
 #
-# .gitattributes keeps the checkout at LF. Without it a CRLF checkout on Windows fails
-# `biome check` before a single test runs.
+# `push` has no `branches` filter on purpose. Nothing gates a feature branch into main
+# with a pull request here, so pushing a branch is the only way to collect CI evidence
+# for it.
+#
+# .gitattributes keeps every checkout at LF. Without it a CRLF checkout on Windows would
+# make `biome check` fail on every file before a single test runs.
 
 name: CI
 
 on:
+  # No `branches` filter: any branch push runs the gate, for the reason above.
   push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -25,8 +31,14 @@ concurrency:
 
 jobs:
   check:
-    name: pnpm check
-    runs-on: windows-latest
+    name: pnpm check (${{ matrix.os }})
+    strategy:
+      # Let every platform finish so a red leg reports its own platform instead of
+      # cancelling the others and hiding where the failure lives.
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
