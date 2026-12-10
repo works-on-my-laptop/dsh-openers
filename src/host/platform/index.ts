@@ -15,8 +15,12 @@ import { createWindowsPlatform } from './windows'
 
 export { buildCommandLine } from './command-line'
 export { createDarwinPlatform, type DarwinPlatformOptions } from './darwin'
-export { createLinuxPlatform, type LinuxPlatformOptions } from './linux'
-export { unsupportedOpenConfigMessage, unsupportedPlatformMessage } from './messages'
+export { createLinuxPlatform, type LinuxPlatformOptions, XDG_OPEN_EXE } from './linux'
+export {
+  noDesktopSessionMessage,
+  unsupportedOpenConfigMessage,
+  unsupportedPlatformMessage,
+} from './messages'
 export {
   type IconProcess,
   type IconSpawnFn,

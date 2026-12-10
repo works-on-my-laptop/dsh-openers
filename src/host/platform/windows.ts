@@ -23,6 +23,8 @@ import { join, win32 } from 'node:path'
 import { isPngBytes } from '../png'
 import { exists, isDirectory, isFile } from './checks'
 import { buildCommandLine } from './command-line'
+import { CREDENTIAL_ENV, launchEnvironment } from './environment'
+import { type LaunchedProcess, startProcess } from './spawn'
 import type {
   IconSpawnFn,
   IconSpawnOptions,
@@ -30,37 +32,14 @@ import type {
   LaunchOptions,
   OpenConfigOptions,
   Platform,
-  ProcessOptions,
   SpawnFn,
 } from './types'
 
 /**
- * Environment variables whose values are credentials, not launch context.
- * Matched at the end of the name; `SSH_AUTH_SOCK` is the one auth-shaped
- * variable a launched application may legitimately need, so it is kept.
+ * Re-exported so the platform index keeps one entry point for the launch
+ * environment, which every platform now shares.
  */
-export const CREDENTIAL_ENV =
-  /(?:API_?KEY|ACCESS_KEY|ACCESS_TOKEN|AUTH_TOKEN|SECRET|TOKEN|PASSWORD|CREDENTIALS?|PRIVATE_KEY|CONNECTION_STRING|DATABASE_URL)$/iu
-
-/** The variable kept even though its name ends in `SOCK`-adjacent auth shape. */
-const KEPT_AUTH_ENV = 'SSH_AUTH_SOCK'
-
-/**
- * Copy an environment without credential-bearing variables (R01.13).
- * @param env - source environment, usually `process.env`.
- * @returns a new environment safe to hand to a launched application.
- */
-export function launchEnvironment(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  return Object.fromEntries(Object.entries(env).filter(([key]) => key === KEPT_AUTH_ENV || !CREDENTIAL_ENV.test(key)))
-}
-
-/** The child-process surface the launcher needs; `spawn`'s real return satisfies it. */
-interface LaunchedProcess {
-  once(event: 'spawn', listener: () => void): unknown
-  once(event: 'exit', listener: (code: number | null) => void): unknown
-  once(event: 'error', listener: (error: Error) => void): unknown
-  unref(): void
-}
+export { CREDENTIAL_ENV, launchEnvironment }
 
 /** The executable that runs the constant launch helper. */
 export const POWERSHELL_EXE = 'powershell.exe'
@@ -127,37 +106,6 @@ function wmiEnvironmentEntries(env: NodeJS.ProcessEnv): string[] {
   return Object.entries(env).flatMap(([name, value]) =>
     name === '' || value === undefined ? [] : [`${name}=${value}`],
   )
-}
-
-/**
- * Start one child process and settle when Node reports it exists.
- * @param spawnImpl - spawn seam; tests supply a fake.
- * @param command - executable to start.
- * @param argv - argument array.
- * @param options - full child options, already filtered.
- * @returns resolves after `spawn`, rejects on the process error event.
- */
-function startProcess(
-  spawnImpl: SpawnFn,
-  command: string,
-  argv: readonly string[],
-  options: ProcessOptions,
-): Promise<void> {
-  return new Promise((resolve, reject) => {
-    let settled = false
-    const child = spawnImpl(command, [...argv], options) as LaunchedProcess
-    child.once('spawn', () => {
-      if (settled) return
-      settled = true
-      child.unref()
-      resolve()
-    })
-    child.once('error', (error) => {
-      if (settled) return
-      settled = true
-      reject(error)
-    })
-  })
 }
 
 /**
