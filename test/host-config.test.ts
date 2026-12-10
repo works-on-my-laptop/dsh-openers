@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apply, ICON_PREVIEW_ROUTE, mount } from '../src/host'
+import { createPlatform } from '../src/host/platform'
 import type { ConfigDocument, Entries, Opener } from '../src/shared/config'
 import { createFakePlatform, createHostContext, request, routeAt } from './support/host'
 
@@ -89,10 +90,12 @@ describe('GET /dsh-openers/config', () => {
     expect(response.statusCode).toBe(200)
     expect(response.headers['content-type']).toBe('application/json; charset=utf-8')
     expect(response.headers['cache-control']).toBe('no-store')
+    // This test mounts the real dependencies, so the reported platform is the one
+    // the suite is running on — never a hard-coded "windows".
     expect(JSON.parse(body())).toEqual({
       revision: 0,
       configPath: join(home, 'plugins', 'dsh-openers', 'settings.json'),
-      platform: 'windows',
+      platform: createPlatform().kind,
       entries: ENTRIES,
       openers: [],
     })
