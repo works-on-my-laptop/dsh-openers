@@ -67,18 +67,21 @@ jobs:
       # Reading a job log needs a GitHub login even on a public repo, and the run page
       # does not render step summaries to a signed-out reader either. An annotation is
       # readable through the public check-runs API, so the counts that prove the suite
-      # actually ran are published there as well as in the summary.
+      # actually ran are published there. This step never fails the build: it reports
+      # what it found, including why it found nothing, instead of turning evidence
+      # publishing into a second gate.
       - name: Publish evidence
         if: always()
         shell: bash
         run: |
-          counts=$(grep -E '^ *(Test Files|Tests) +[0-9]' "$RUNNER_TEMP/check.log" | tr -s ' ' | tr '\n' ';')
-          [ -n "$counts" ] || counts='no test counts in the log'
-          {
-            echo "### pnpm check (${{ matrix.os }})"
-            echo
-            echo '```'
-            echo "$counts" | tr ';' '\n'
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          log="$RUNNER_TEMP/check.log"
+          counts=$(grep -E '^ *(Test Files|Tests) +[0-9]' "$log" 2>/dev/null | tr -s ' ' | tr '\n' ';') || true
+          if [ -z "$counts" ]; then
+            if [ -f "$log" ]; then
+              counts="no test counts found in $(wc -c < "$log") bytes of log"
+            else
+              counts="no log at $log"
+            fi
+          fi
           echo "::notice title=pnpm check (${{ matrix.os }})::$counts"
+          exit 0
