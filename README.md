@@ -1,6 +1,10 @@
 # dsh-openers
 
-dsh-openers（工作区打开方式）用你配置好的程序打开当前会话的工作区，目前仅支持 Windows。
+dsh-openers（工作区打开方式）用你配置好的程序打开工作区。
+
+## 现状
+
+插件还在开发中，没有稳定版，也还没上架 npm。目前只支持 Windows。
 
 ## 装完会看到什么
 
@@ -17,7 +21,20 @@ dsh-openers（工作区打开方式）用你配置好的程序打开当前会话
 
 ## 安装
 
-在 DSH 的插件页以本地目录方式添加 dsh-openers；插件的构成与打包说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+需要 Node.js 与 pnpm。在终端里：
+
+```sh
+git clone https://github.com/works-on-my-laptop/dsh-openers.git
+cd dsh-openers
+pnpm install
+pnpm build
+dsh --profile web plugin add <克隆下来的仓库绝对路径>
+```
+
+最后一行里的路径用 `pwd`（Windows 的 PowerShell 里用 `(Get-Location).Path`）取，例如 `D:\dev\dsh-openers`。
+装好后重启 `dsh web`，或者在插件页把 dsh-openers 停用再启用一次。
+
+等上架 npm 之后，可以直接 `dsh --profile web plugin add dsh-openers` 安装，不用克隆与构建。
 
 ## 常用设置
 
@@ -25,5 +42,3 @@ dsh-openers（工作区打开方式）用你配置好的程序打开当前会话
 - **入口显示方式**：四个入口各自可选「隐藏」「二级菜单」「平铺」。
 - **配置文件**：`$DSH_HOME/plugins/dsh-openers/settings.json`；设置页里可以「复制路径」「打开配置文件目录」「重新加载」。
 - **自定义图标**：支持 png、jpg、jpeg、webp、svg、ico、exe；不填则用应用图标。
-
-想改这个插件，见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
