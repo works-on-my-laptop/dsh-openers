@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Workspace openers",
-    "description": "Open the current session workspace with openers you configure. In Settings you can add, edit, reorder, enable, and delete openers, choose how the session page top bar, new-session page, session menu, and workspace menu display them, and view the config file. A successful launch stays silent; a failure opens a dialog. This version supports Windows only.",
+    "description": "Open the current session workspace with openers you configure. In Settings you can add, edit, reorder, enable, and delete openers, choose how the session page top bar, new-session page, session menu, and workspace menu display them, and view the config file. A successful launch stays silent; a failure opens a dialog. Launching openers and opening the config folder work on Windows, macOS, and Linux; a macOS app bundle ignores the argument template.",
     "detail": "docs/ARCHITECTURE.md"
   },
   "section.label": "Open with",
