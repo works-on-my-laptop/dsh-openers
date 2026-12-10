@@ -48,8 +48,8 @@ export interface OpenerValidationOptions {
   readonly openers: readonly Opener[]
   /** The id being edited; its own name never counts as a duplicate. */
   readonly editingId?: string
-  /** Platform path checks (R01.10). */
-  readonly platform: Pick<Platform, 'isAbsolute' | 'isFile'>
+  /** Platform path checks and launchability (R01.10, R03.3). */
+  readonly platform: Pick<Platform, 'isAbsolute' | 'exists' | 'isFile' | 'isLaunchable'>
 }
 
 /**
@@ -71,7 +71,8 @@ function reject(field: OpenerField, reason: OpenerReason): OpenerRejection {
  * Validate every field of one opener draft (R01.10). Validation stops at the
  * first failure, so the form highlights one field at a time; nothing is
  * normalized away except surrounding whitespace, one matching pair of quotes
- * around a path, and a blank icon.
+ * around a path, and a blank icon. The executable field accepts whatever the
+ * platform can launch (R03.2), not just a regular file.
  * @param draft - the untrusted fields from the request body.
  * @param options - the other openers and platform path checks.
  * @returns the normalized opener, or the field and reason to show.
@@ -91,7 +92,10 @@ export function validateOpenerDraft(draft: OpenerDraft, options: OpenerValidatio
   const exe = unquotePath(draft.exe)
   if (exe === '') return reject('exe', 'empty')
   if (!options.platform.isAbsolute(exe)) return reject('exe', 'not-absolute')
-  if (!options.platform.isFile(exe)) return reject('exe', 'not-found')
+  // R03.3: a missing path and a path this platform cannot launch are different
+  // problems. `isFile` cannot tell them apart on macOS, where `.app` is a directory.
+  if (!options.platform.exists(exe)) return reject('exe', 'not-found')
+  if (!options.platform.isLaunchable(exe)) return reject('exe', 'not-launchable')
 
   if (!Array.isArray(draft.args)) return reject('args', 'not-string')
   if (draft.args.some((argument) => typeof argument !== 'string')) return reject('args', 'not-string')

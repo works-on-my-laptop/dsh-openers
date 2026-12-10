@@ -27,8 +27,10 @@ function fakePlatform(availableFiles: readonly string[] = []): Platform {
     isAbsolute: () => true,
     isDirectory: () => true,
     isFile: (path) => files.has(path),
+    exists: (path) => files.has(path),
+    isLaunchable: (path) => files.has(path),
     launch: async () => {},
-    extractExeIcon: async () => null,
+    extractProgramIcon: async () => null,
     openConfig: async () => {},
   }
 }
@@ -94,6 +96,7 @@ describe('config repository (R01.1, R01.11, R01.17)', () => {
       view: {
         revision: 0,
         configPath,
+        platform: 'windows',
         entries: ENTRIES,
         openers: [],
       },
@@ -279,7 +282,7 @@ describe('config repository writes (R01.16)', () => {
 
     expect(result).toEqual({
       ok: true,
-      view: { revision: 1, configPath, entries: NEW_ENTRIES, openers: [] },
+      view: { revision: 1, configPath, platform: 'windows', entries: NEW_ENTRIES, openers: [] },
     })
     expect(existsSync(configPath)).toBe(true)
     expect(JSON.parse(readFileSync(configPath, 'utf8'))).toEqual({

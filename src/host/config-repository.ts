@@ -4,8 +4,9 @@
  * DSH is visible on the next request without a restart.
  *
  * Read-time validation is structural, plus removing quotes a path may carry.
- * A missing executable marks that one opener unavailable; it never invalidates
- * the rest of the document.
+ * An opener this platform cannot launch marks that one entry unavailable; it
+ * never invalidates the rest of the document, so a config written on another
+ * platform still loads (R03.14).
  *
  * Writes are serialized through one promise queue and applied atomically:
  * a complete document is written to a temporary file in the same directory,
@@ -135,8 +136,8 @@ export interface ConfigFileSystem {
 export interface ConfigRepositoryOptions {
   /** Absolute path of `settings.json`. */
   readonly configPath: string
-  /** Platform used to mark opener executables available. */
-  readonly platform: Pick<Platform, 'isFile'>
+  /** Platform used to mark openers launchable on this host and to name the Host platform (R03.1, R03.14). */
+  readonly platform: Pick<Platform, 'isLaunchable' | 'kind'>
   /** Filesystem seam; defaults to `node:fs`. */
   readonly fileSystem?: Partial<ConfigFileSystem>
 }
@@ -350,7 +351,9 @@ export function createConfigRepository(options: ConfigRepositoryOptions): Config
     }
     return {
       ok: true,
-      view: buildConfigView(document, options.configPath, (opener) => options.platform.isFile(opener.exe)),
+      view: buildConfigView(document, options.configPath, options.platform.kind, (opener) =>
+        options.platform.isLaunchable(opener.exe),
+      ),
       value,
     }
   }
@@ -395,7 +398,9 @@ export function createConfigRepository(options: ConfigRepositoryOptions): Config
       if (!result.ok) return result
       return {
         ok: true,
-        view: buildConfigView(result.document, options.configPath, (opener) => options.platform.isFile(opener.exe)),
+        view: buildConfigView(result.document, options.configPath, options.platform.kind, (opener) =>
+          options.platform.isLaunchable(opener.exe),
+        ),
       }
     },
     saveEntries(entries: Entries, expectedRevision: number): Promise<ConfigWriteResult> {

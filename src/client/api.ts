@@ -74,6 +74,12 @@ export interface OpenerInput {
 export interface OpenerWriteResponse {
   readonly opener: OpenerView
   readonly revision: number
+  /**
+   * Set when the Host saved an opener whose launch form ignores its argument
+   * template (R03.5): a macOS `.app` bundle started through `open -a`. The save
+   * still succeeded; this flag lets the Client say the template will not be used.
+   */
+  readonly argsIgnored?: boolean
 }
 
 /** A failed Host request, already decoded from the wire error shape. */

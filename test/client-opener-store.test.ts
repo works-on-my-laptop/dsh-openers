@@ -37,6 +37,7 @@ function view(revision: number, openers: readonly OpenerView[] = [openerView('vs
   return {
     revision,
     configPath: 'C:\\demo\\.dsh\\plugins\\dsh-openers\\settings.json',
+    platform: 'windows',
     entries: ENTRIES,
     openers,
   }
@@ -116,6 +117,21 @@ describe('opener mutations in the shared store (R01.16, R01.17)', () => {
     expect(post.init?.method).toBe('POST')
     expect(JSON.parse(String(post.init?.body))).toEqual({ revision: 3, ...INPUT })
     expect(loads).toBe(2)
+  })
+
+  it('returns the Host argsIgnored marker after a successful save (R03.5)', async () => {
+    let loads = 0
+    stubApi({
+      config: async () => {
+        loads += 1
+        return loads === 1 ? jsonResponse(view(3)) : jsonResponse(view(4, [openerView('bundle', { name: 'Bundle' })]))
+      },
+      mutate: async () =>
+        jsonResponse({ opener: openerView('bundle', { name: 'Bundle' }), revision: 4, argsIgnored: true }, 201),
+    })
+    await loadConfig()
+
+    await expect(createOpener({ ...INPUT, name: 'Bundle' })).resolves.toEqual({ ok: true, argsIgnored: true })
   })
 
   it('edits an opener through its encoded id and adopts the refetched list', async () => {

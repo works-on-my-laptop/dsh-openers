@@ -2,8 +2,7 @@
  * Fake Host context and request/response plumbing shared by the Host route
  * tests. Everything here is offline: no listener, no socket, no real spawn.
  */
-import { isAbsolute } from 'node:path'
-import type { Platform } from '../../src/host/platform'
+import type { Platform, ProgramIcon } from '../../src/host/platform'
 
 export interface FakeResponse {
   statusCode: number
@@ -95,6 +94,38 @@ export async function request(route: DshHost.Route, init: RequestInit) {
   return { response, body: () => body(), bytes: () => bytes() }
 }
 
+/**
+ * The rules a fake platform judges paths by: those of the platform it claims to
+ * be. Tests pick the rules their fixtures were written for instead of letting the
+ * OS running the suite decide.
+ */
+export type PathSemantics = 'windows' | 'posix'
+
+/** A drive letter followed by either path separator, the one Windows absolute form that has no prefix. */
+const WINDOWS_DRIVE_PATHS = /^[A-Za-z]:[\\/]/
+
+/**
+ * Judge one path with Windows rules, as `node:path.win32.isAbsolute` does: a
+ * rooted path (leading `\` or `/`, which covers UNC shares and device paths) or a
+ * drive letter followed by a separator. Nothing relative, and a bare `C:` is
+ * drive-relative, not absolute.
+ * @param path - path to judge.
+ * @returns whether Windows calls it absolute.
+ */
+function isWindowsAbsolute(path: string): boolean {
+  if (path.startsWith('\\') || path.startsWith('/')) return true
+  return WINDOWS_DRIVE_PATHS.test(path)
+}
+
+/**
+ * Judge one path with POSIX rules: only a leading `/` is absolute.
+ * @param path - path to judge.
+ * @returns whether POSIX calls it absolute.
+ */
+function isPosixAbsolute(path: string): boolean {
+  return path.startsWith('/')
+}
+
 /** One launch the fake platform observed. */
 export interface LaunchCall {
   exe: string
@@ -103,14 +134,35 @@ export interface LaunchCall {
 }
 
 export interface FakePlatformOptions {
+  /**
+   * Path rules `isAbsolute` applies. Defaults to `windows`, because the fake
+   * answers as a Windows Host and every existing fixture is `C:\`-shaped; a test
+   * whose fixture belongs to another platform selects `posix` instead.
+   */
+  pathSemantics?: PathSemantics
+  /** Which `Platform.kind` the fake claims; defaults to `windows`. */
+  kind?: Platform['kind']
   /** Absolute paths that count as existing files. */
   files?: Iterable<string>
   /** Absolute paths that count as existing directories. */
   directories?: Iterable<string>
+  /**
+   * Paths that exist and can be launched in addition to `files`; a macOS `.app`
+   * directory is the case the route tests need.
+   */
+  launchable?: Iterable<string>
+  /**
+   * Paths that exist but cannot be launched here, such as another platform's
+   * executable. Overrides the default "every existing file is launchable" rule.
+   */
+  notLaunchable?: Iterable<string>
   /** Replace the default recording launcher, e.g. to reject. */
   launch?: (exe: string, argv: readonly string[], cwd: string) => Promise<void>
-  /** Replace the default exe icon extractor, e.g. to answer PNG bytes or fail. */
-  extractExeIcon?: (exe: string) => Promise<Uint8Array | null>
+  /**
+   * Replace the program icon extractor: answer PNG bytes with `image/png`, SVG
+   * bytes with `image/svg+xml`, or `null` for "this target has no icon".
+   */
+  extractProgramIcon?: (launchable: string) => Promise<ProgramIcon | null>
   /** Replace the default recording open-config action, e.g. to reject. */
   openConfig?: (directory: string) => Promise<void>
 }
@@ -124,22 +176,26 @@ export function createFakePlatform(options: FakePlatformOptions = {}): {
 } {
   const files = new Set(options.files ?? [])
   const directories = new Set(options.directories ?? [])
+  const launchable = new Set(options.launchable ?? [])
+  const notLaunchable = new Set(options.notLaunchable ?? [])
   const launches: LaunchCall[] = []
   const iconExtractions: string[] = []
   const openConfigs: string[] = []
   const platform: Platform = {
-    kind: 'windows',
-    isAbsolute: (path) => isAbsolute(path),
+    kind: options.kind ?? 'windows',
+    isAbsolute: options.pathSemantics === 'posix' ? isPosixAbsolute : isWindowsAbsolute,
     isDirectory: (path) => directories.has(path),
     isFile: (path) => files.has(path),
+    exists: (path) => files.has(path) || directories.has(path) || launchable.has(path) || notLaunchable.has(path),
+    isLaunchable: (path) => !notLaunchable.has(path) && (files.has(path) || launchable.has(path)),
     launch:
       options.launch ??
       (async (exe, argv, cwd) => {
         launches.push({ exe, argv, cwd })
       }),
-    extractExeIcon: async (exe) => {
-      iconExtractions.push(exe)
-      return options.extractExeIcon === undefined ? null : options.extractExeIcon(exe)
+    extractProgramIcon: async (launchable) => {
+      iconExtractions.push(launchable)
+      return options.extractProgramIcon === undefined ? null : options.extractProgramIcon(launchable)
     },
     openConfig:
       options.openConfig ??

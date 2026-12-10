@@ -349,6 +349,7 @@ describe('client loader bundle', () => {
     const view = {
       revision: 1,
       configPath: 'C:\\home\\.dsh\\plugins\\dsh-openers\\settings.json',
+      platform: 'windows',
       entries: { headerButton: 'flat', heroButton: 'flat', sessionHeader: 'flat', workspaceRow: 'menu' },
       openers: [
         {
@@ -404,6 +405,7 @@ describe('client loader bundle', () => {
     const view = {
       revision: 1,
       configPath: 'C:\\home\\.dsh\\plugins\\dsh-openers\\settings.json',
+      platform: 'windows',
       entries: { headerButton: 'flat', heroButton: 'flat', sessionHeader: 'flat', workspaceRow: 'menu' },
       openers: [
         {

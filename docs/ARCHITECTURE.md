@@ -1,8 +1,9 @@
 # dsh-openers
 
 dsh-openers 是 DeepSeek Harness 的 Web 插件：用你配置的打开程序打开当前会话的工作区目录。
-一条打开程序 = 一个可执行文件 + 参数模板 + 可选图标 + 启用状态，凡是能接受目录作为参数的
-编辑器、Git 客户端、终端都可以配进来。
+一条打开程序 = 一个可启动目标 + 参数模板 + 可选图标 + 启用状态，凡是能接受目录作为参数的
+编辑器、Git 客户端、终端都可以配进来。可启动目标按平台定义：Windows 是可执行文件，macOS 是
+`.app` 套件或可执行文件，Linux 是可执行文件或 `.desktop`。
 
 本文写给阅读或扩展插件代码的开发者：插件由哪两半组成、四个入口怎样注册、Host 暴露哪些路由、
 配置如何读写、图标从哪里来、平台边界在哪里。安装与日常用法见 README。
@@ -17,8 +18,8 @@ Host 跑在 DSH 的 Node 进程里，负责有副作用的动作与磁盘状态�
 
 - 读写配置文件，校验文档，维护 `revision`；
 - 提供 HTTP 路由：配置读取与写入、图标、启动打开程序、打开配置文件夹；
-- 从配置里解析可执行文件与参数，过滤环境变量，调用平台适配层；
-- 提取并缓存可执行文件图标。
+- 从配置里解析可启动目标与参数，过滤环境变量，调用平台适配层；
+- 提取并缓存程序图标。
 
 入口是 `src/host/index.ts`，导出 `apply`，声明依赖 `webServer` 与 `connection`。
 构建产物是 ESM 单文件 `dist/index.js`，目标是 `node22`；Node 内置模块保持外部依赖，
@@ -91,7 +92,7 @@ ctx.contextMenus.open({ kind: 'dsh-openers.openers', value: { path } }, point)
 ### 入口什么时候不渲染
 
 - 显示方式是 `hidden`；
-- 没有可用打开程序——可用 = 已启用且可执行文件仍存在（`enabled && available`）；
+- 没有可用打开程序——可用 = 已启用且目标仍可启动（`enabled && available`）；
 - 没有目录：按钮入口的会话没有 `cwd`，或工作区行的 `path` 为空；
 - 按钮入口在配置视图读到之前不渲染；菜单 target 在打开时才解析；
 - 配置读取失败时，菜单与弹层都不列出打开程序，只贡献一行只读的「配置错误」。
@@ -110,17 +111,17 @@ ctx.contextMenus.open({ kind: 'dsh-openers.openers', value: { path } }, point)
 
 | 方法 | 路径 | 请求 | 成功响应 |
 | --- | --- | --- | --- |
-| `GET` | `/dsh-openers/config` | 无 | `200` 配置视图：`revision`、`configPath`、`entries`、`openers[]`（每条带 `available`） |
+| `GET` | `/dsh-openers/config` | 无 | `200` 配置视图：`revision`、`configPath`、`platform`、`entries`、`openers[]`（每条带 `available`） |
 | `PUT` | `/dsh-openers/entries` | `{revision, entries: {headerButton, heroButton, sessionHeader, workspaceRow}}` | `200` 新配置视图 |
 | `PUT` | `/dsh-openers/order` | `{revision, ids: [...]}`，`ids` 必须恰好是当前全部 id | `200` 新配置视图 |
-| `POST` | `/dsh-openers/openers` | `{revision, name, exe, args, icon, enabled}` | `201` `{opener, revision}` |
-| `PUT` | `/dsh-openers/openers/:id` | 与新建相同 | `200` `{opener, revision}` |
+| `POST` | `/dsh-openers/openers` | `{revision, name, exe, args, icon, enabled}` | `201` `{opener, revision}`；套件形态忽略参数模板时带 `argsIgnored: true` |
+| `PUT` | `/dsh-openers/openers/:id` | 与新建相同 | `200` `{opener, revision}`；同上 |
 | `DELETE` | `/dsh-openers/openers/:id` | `{revision}` | `200` `{revision}` |
 | `PUT` | `/dsh-openers/openers/:id/enabled` | `{revision, enabled}` | `200` 新配置视图 |
 | `POST` | `/dsh-openers/open` | `{openerId, path}` | `200` `{opened: true}` |
 | `POST` | `/dsh-openers/open-config` | 无；忽略任何客户端路径 | `200` `{opened: true}` |
-| `GET` | `/dsh-openers/icon/:id` | 无 | `200` 图标字节；没有图标时 `404` |
-| `GET` | `/dsh-openers/icon-preview?exe=…&icon=…` | 查询参数 | `200` 图标字节；没有图标或参数不合法时 `404` |
+| `GET` | `/dsh-openers/icon/:id` | 无 | `200` 图标字节；没有图标时 `404`；非 Windows 上 `icon` 是 `.exe` 时 `204` |
+| `GET` | `/dsh-openers/icon-preview?exe=…&icon=…` | 查询参数 | `200` 图标字节；没有图标、参数不合法或 `exe` 不是可启动目标时 `404` |
 
 常见失败：
 
@@ -188,7 +189,8 @@ ctx.contextMenus.open({ kind: 'dsh-openers.openers', value: { path } }, point)
 - `openers`：数组，顺序就是显示顺序。字段含义：
   - `id`：稳定标识，用于菜单行、图标 URL 与写接口的路径；
   - `name`：显示名，界面里唯一（忽略大小写）；
-  - `exe`：可执行文件的绝对路径；
+  - `exe`：可启动目标的绝对路径（字段名是历史名）：Windows 上是可执行文件，macOS 上是 `.app`
+    套件或可执行文件，Linux 上是可执行文件或 `.desktop`；
   - `args`：参数模板数组，`{path}` 在启动时替换；
   - `icon`：自定义图标的绝对路径，或 `null`；
   - `enabled`：是否启用。
@@ -209,8 +211,8 @@ ctx.contextMenus.open({ kind: 'dsh-openers.openers', value: { path } }, point)
 - 读文件前去掉 UTF-8 BOM；JSON 解析失败 → `config-invalid`；
 - 先校验结构，再归一引号：`exe` 与 `icon` 上的一对匹配引号（`"…"` 或 `'…'`，来自资源管理器
   「复制为路径」之类）与两侧空白会被去掉；归一后为空串的 `icon` 变成 `null`，归一后重新校验；
-- 某个打开程序的可执行文件后来消失，不会让整份文档失效：该条标记为 `available: false`，
-  从所有入口隐藏，设置页的行上给出提示，其余配置照常工作。
+- 某个打开程序的目标后来不可启动（不存在，或存在但在此平台启动不了），不会让整份文档失效：
+  该条标记为 `available: false`，从所有入口隐藏，设置页的行上给出提示，其余配置照常工作。
 
 ### 写入
 
@@ -223,7 +225,8 @@ ctx.contextMenus.open({ kind: 'dsh-openers.openers', value: { path } }, point)
 - 磁盘上的文档非法或版本不支持 → 拒绝覆盖，原样答 `config-invalid` / `config-version-unsupported`；
 - 磁盘写入失败 → `config-write-failed`，旧文件不动。
 
-新建与编辑走同一套字段校验：`name` 去空白、忽略大小写查重；`exe` 必须是存在的绝对文件；
+新建与编辑走同一套字段校验：`name` 去空白、忽略大小写查重；`exe` 必须是存在的绝对路径，
+且是该平台可启动的目标（R03.2）；
 非常规图标必须是存在的绝对文件且扩展名受支持；`args` 必须是字符串数组；`enabled` 必须是布尔。
 校验停在第一个错误，返回 `{field, reason}`，不写任何字节。
 
@@ -236,22 +239,32 @@ ctx.contextMenus.open({ kind: 'dsh-openers.openers', value: { path } }, point)
 1. 配置里的自定义图标 `icon`：
    - `png`、`jpg` / `jpeg`、`webp`、`svg` 原样返回，媒体类型按扩展名映射；
    - `ico` 原样返回，媒体类型 `image/x-icon`；
-   - `exe` 不直接返回，提取它内嵌的图标并以 PNG 返回。
-2. 打开程序自身 `exe` 的内嵌图标（提取，PNG）。
+   - `exe` 不直接返回，提取它内嵌的图标，媒体类型由提取器随字节给出（Windows 为 PNG）。
+2. 打开程序自身的程序图标（提取，媒体类型由平台提取器给出：Windows 取自 exe，macOS 取自套件的
+   icns，Linux 取自 `.desktop` 的 `Icon=`）。
 3. 两者都没有：答 `404`，Client 用内联的通用字形兜底。
 
+例外是 R03.12：非 Windows 平台上，图标源配成 `.exe` 没有意义，按「未配置」处理，图标链继续找
+打开程序自己的程序图标；两边都取不到时路由答 `204 No Content`，不答 `404`——Client 对每条打开程序
+都无条件指向图标 URL，204 表示「这里本来就没有图」，`<img>` 仍落通用字形。其余没有图标的原因仍然是 `404`。
+
 表单预览走 `GET /dsh-openers/icon-preview?exe=…&icon=…`：参数按已保存的打开程序同样处理——
-去掉成对引号、只接受绝对路径、只接受受支持的扩展名——然后走同一条图标链、同一套响应头与缓存。
-因此预览不会反射任意文件内容。
+去掉成对引号、`exe` 必须是存在的绝对路径且是该平台可启动的目标（`.app` 套件是目录也能预览）、
+图标只接受绝对路径与受支持的扩展名——然后走同一条图标链、同一套响应头与缓存。预览也遵守
+R03.12：非 Windows 上 `.exe` 图标按「未配置」处理，继续找程序图标，不会去提取它。因此预览不会
+反射任意文件内容。
 
 ### 缓存
 
-提取出的可执行文件图标缓存在 `$DSH_HOME/cache/dsh-openers/icons/`。缓存键是
-「可执行文件路径 + 修改时间 + 大小」的 SHA-256，文件名是 `<hash>.png`：
+提取出的程序图标缓存在 `$DSH_HOME/cache/dsh-openers/icons/`。缓存键是
+「目标路径 + 修改时间 + 大小」的 SHA-256，文件名是 `<hash>.png`（后缀是历史名，条目自己记录真实媒体类型）：
 
-- 换掉可执行文件后键变了，旧条目自然失效，不需要显式清理；
+- 每个条目在字节前记录提取器给出的媒体类型，读取时随字节一起返回，图标链不再假定 PNG；
+- 同一目标版本只有一个条目文件，新提取的媒体类型覆盖旧条目，不会把 SVG 当 PNG 发出去；
+- 没有媒体类型标记的旧条目只有在字节确实是 PNG 时才当作 `image/png`，否则视为未命中；
+- 换掉目标文件或套件后键变了，旧条目自然失效，不需要显式清理；
 - 命中缓存时完全不启动提取器；
-- 缓存读不到、损坏（不是 PNG）或写不进去都只意味着「这次多提取一次」，不会让路由失败；
+- 缓存读不到、损坏（媒体类型与字节不符）或写不进去都只意味着「这次多提取一次」，不会让路由失败；
 - 写入同样是临时文件 + `rename`。
 
 ### 刷新与加固
@@ -274,8 +287,9 @@ Client 请求图标时把配置 revision 拼在 URL 上：`/dsh-openers/icon/<id
 `settings.json` 所在的文件夹（`dirname(configPath)`），不是把文件交给默认程序：
 
 - 目录不存在 → `404 config-not-found`，`details` 带 `configPath` 与 `directory`；
-- 平台拒绝或启动失败 → `502 open-config-failed`；
-- 非 Windows → `501 unsupported`。
+- 平台没有实现（macOS 用 `open`，Linux 用 `xdg-open`，其余平台没有实现），或 Linux 上
+  `DISPLAY` 与 `WAYLAND_DISPLAY` 都未设置 → `501 unsupported`；
+- 打开失败 → `502 open-config-failed`。
 
 `settings.json` 本身不存在不算错：插件不要求文件先存在，才有目录可开。
 
@@ -293,17 +307,17 @@ Client 请求图标时把配置 revision 拼在 URL 上：`/dsh-openers/icon/<id
 ### 请求
 
 `POST /dsh-openers/open` 只接受两个字符串字段 `openerId` 与 `path`；多一个键、少一个键或类型不对
-都是 `400 invalid-body`。浏览器从不发送命令行：可执行文件与参数由 Host 从配置里解析。
+都是 `400 invalid-body`。浏览器从不发送命令行：可启动目标与参数由 Host 从配置里解析。
 
 失败按顺序判定：
 
 - 未知 id → `404 opener-not-found`；
 - 已禁用 → `400 opener-disabled`；
-- 可执行文件不存在 → `404 opener-unavailable`；
+- 目标不存在或在此平台不可启动 → `404 opener-unavailable`；
 - 路径为空或不是绝对路径 → `400 path-not-absolute`；
 - 目录不存在 → `404 path-not-found`；
 - 平台不支持 → `501 unsupported`；
-- 启动失败 → `502 launch-failed`，`details` 带 id、可执行文件、路径与原始原因。
+- 启动失败 → `502 launch-failed`，`details` 带 id、目标、路径与原始原因。
 
 成功答 `{ "opened": true }`，界面不提示。
 
@@ -346,14 +360,18 @@ WMI 真正拒绝启动时不回退，按 `502` 上报；返回码 2 / 3 是权�
 
 | 成员 | 职责 |
 | --- | --- |
-| `kind` | 当前实现：`windows` 或 `unsupported` |
+| `kind` | 当前实现：`windows`、`darwin`、`linux` 或 `unsupported` |
 | `isAbsolute` | 按平台规则判断绝对路径 |
-| `isDirectory` / `isFile` | 判断路径是否存在、类型是否匹配 |
+| `isDirectory` / `isFile` / `exists` | 判断路径是否存在、类型是否匹配；`exists` 不分类型 |
+| `isLaunchable(path)` | 按平台判据回答这个路径能不能启动（R03.2） |
 | `launch(exe, argv, cwd)` | 启动打开程序，成功即 resolve |
-| `extractExeIcon(exe)` | 读可执行文件内嵌图标，失败答 `null` |
+| `extractProgramIcon(launchable)` | 读可启动目标自己的图标，连同媒体类型一起返回；失败答 `null` |
 | `openConfig(directory)` | 用文件管理器打开目录 |
 
-路由、配置仓库与界面只依赖这个接口，不直接假设 Windows。
+路由、配置仓库与界面只依赖这个接口，不直接假设 Windows。`isLaunchable` 的判据按平台固定：
+Windows 是存在的普通文件；macOS 是存在的普通文件，或以 `.app` 结尾且存在的目录；
+Linux 是存在的普通文件且带可执行位。`exists` 单独回答「路径在不在」，校验据此把
+「不存在」与「存在但此平台启动不了」分成两种原因（R03.3）。
 
 ### Windows 实现
 
@@ -361,24 +379,61 @@ WMI 真正拒绝启动时不回退，按 `502` 上报；返回码 2 / 3 是权�
 - 启动走上面那条 WMI helper，回退到 detached spawn；
 - 打开配置目录用 `Start-Process`，对一个目录调用会打开文件管理器；
 - 图标提取用 PowerShell + `System.Drawing`：helper 把 PNG 写进私有临时目录，路径通过环境变量传入，
-  宿主读回并校验 PNG 魔数；任何一步失败都答 `null`。
+  宿主读回并校验 PNG 魔数；任何一步失败都答 `null`，成功时媒体类型是 `image/png`。
+
+### macOS 实现
+
+- 路径判断用 POSIX 规则；
+- `isLaunchable` 接受存在的普通文件，或以 `.app` 结尾且存在的目录；
+- `launch` 分两路（R03.4）：目标是 `.app` 套件时用 `open -a <套件> -- <工作区目录>` 交给
+  LaunchServices；否则按可执行文件直接启动，argv 来自参数模板。两路都 `detached` 且不等待
+  退出，关掉 DSH 后程序继续跑；
+- 套件形态下参数模板不生效（R03.5）：保存不阻断，响应的 `argsIgnored: true` 与编辑界面里的
+  一行提示说明它会忽略模板；
+- `openConfig` 用 `open <目录>`；
+- `extractProgramIcon` 只对套件工作（R03.9）：读 `Info.plist` 的 `CFBundleIconFile`
+  （缺失时退 `CFBundleIconName`），定位 `Contents/Resources/<名>.icns`，取优先级最高的 PNG
+  记录，媒体类型 `image/png`；套件结构异常、没有 PNG 记录都答 `null`。
+
+### Linux 实现
+
+- 路径判断用 POSIX 规则；
+- `isLaunchable` 要求存在的普通文件且带可执行位（`accessSync(..., X_OK)`）；
+- `launch`（R03.6）：目标是可执行文件时直接启动，工作目录为工作区目录；以 `.desktop` 结尾时
+  先按 `TryExec`、缺省按 `Exec` 的首个 token 定位可执行文件（R03.7），再启动；`Exec` 里的
+  字段码（`%f`、`%F`、`%u`）不转发，参数一律来自打开程序自己的模板；解析不出可执行文件即
+  判为不可启动；
+- `openConfig` 用 `xdg-open <目录>`；`DISPLAY` 与 `WAYLAND_DISPLAY` 都未设置时直接抛
+  `PlatformUnsupportedError`，不发起调用（R03.13）；
+- `extractProgramIcon` 只对 `.desktop` 提供（R03.10）：`Icon=` 是绝对路径时直接用，否则在
+  `$XDG_DATA_HOME`、`$XDG_DATA_DIRS` 各自的 `icons/*/apps`、`scalable/apps` 与
+  `/usr/share/pixmaps` 里找 `<名>.png` / `<名>.svg`，多命中取像素尺寸最大的；不做主题继承，
+  不认 `xpm`。
+
+可执行位检查、`.desktop` 解析、`Info.plist` 读取与图标文件系统都是平台适配器的注入点，
+测试不需要真实的 POSIX 文件模式或 macOS 上的文件。
 
 ### 其他平台
 
-非 Windows 返回 `kind: 'unsupported'` 的实现：
+除 `win32` / `darwin` / `linux` 外返回 `kind: 'unsupported'` 的实现：
 
 - 路径检查照常，因为它们只是文件系统事实；
+- `isLaunchable` 一律答 `false`：没有启动实现，就没有可启动的路径；
 - `launch` 与 `openConfig` 抛 `PlatformUnsupportedError`，路由答 `501 unsupported`；
-- `extractExeIcon` 答 `null`，依赖它的图标来源直接落空，最终显示通用字形。
+- `extractProgramIcon` 答 `null`，依赖它的图标来源直接落空，最终显示通用字形。
 
-配置读取与设置页照常工作；入口仍按配置渲染，可执行文件不存在时照常隐藏。
-点开打开程序则会得到失败弹窗。
+配置读取与设置页照常工作：不属于当前平台的打开程序在视图里标为不可用，入口隐藏，
+配置其余部分照常加载。点开不可用的打开程序会得到失败弹窗。
 
 ### 不支持的能力
 
-- macOS 与 Linux 上的启动、打开配置目录与可执行文件图标提取；
-- 已安装应用的自动发现——可执行文件路径要手填；
-- 原生文件选择器——可执行文件与图标都是文本输入；
+- URL scheme 形态的打开程序（`vscode://file/…` 之类）；
+- 非 Windows 上提取 `.exe` 图标——该来源按「未配置」处理（R03.12），回退到程序图标；两者都取不到时
+  路由答 `204`，界面落通用字形；
+- 已安装应用的自动发现——目标路径要手填；
+- Linux 的 freedesktop 图标主题继承（`index.theme`、主题优先级）与 `xpm`；
+- macOS 可执行文件形态的应用图标——只有 `.app` 套件带图标；
+- 原生文件选择器——目标与图标都是文本输入；
 - 配置文件的导入与导出——配置段只有复制路径、打开配置文件目录、重新加载；
 - 拖拽排序——只有上移与下移；
 - 文件级打开——只打开会话与工作区目录，文件树与文档预览里的单个文件不接；

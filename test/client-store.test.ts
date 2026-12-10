@@ -39,6 +39,7 @@ function view(revision: number, entries: Entries = ENTRIES): ConfigView {
   return {
     revision,
     configPath: 'C:\\demo\\.dsh\\plugins\\dsh-openers\\settings.json',
+    platform: 'windows',
     entries,
     openers: [openerView('vscode')],
   }

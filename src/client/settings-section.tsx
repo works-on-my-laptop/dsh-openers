@@ -249,7 +249,7 @@ function OpenersBlock({
         </p>
       )}
       {dialog?.kind === 'form' ? (
-        <OpenerFormDialog t={t} opener={dialog.opener} onClose={() => setDialog(undefined)} />
+        <OpenerFormDialog t={t} opener={dialog.opener} platform={view.platform} onClose={() => setDialog(undefined)} />
       ) : null}
       {dialog?.kind === 'delete' ? (
         <DeleteOpenerDialog t={t} opener={dialog.opener} onClose={() => setDialog(undefined)} />

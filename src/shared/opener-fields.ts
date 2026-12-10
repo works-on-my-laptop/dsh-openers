@@ -10,12 +10,13 @@ export const OPENER_FIELDS = ['name', 'exe', 'args', 'icon', 'enabled'] as const
 /** One editable opener field. */
 export type OpenerField = (typeof OPENER_FIELDS)[number]
 
-/** Machine-stable validation reasons the Client localizes (R01.19). */
+/** Machine-stable validation reasons the Client localizes (R01.19, R03.3). */
 export const OPENER_REASONS = [
   'empty',
   'duplicate',
   'not-absolute',
   'not-found',
+  'not-launchable',
   'not-string',
   'not-boolean',
   'unsupported-extension',

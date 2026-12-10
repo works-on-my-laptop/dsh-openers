@@ -1,15 +1,48 @@
 /**
- * Platform selection for the Host (R01.20). v1 ships Windows; every other
- * platform still answers path checks (they are plain filesystem facts) but
- * refuses launch and open-config with a clear `unsupported` failure and answers
- * no exe icon instead of crashing.
+ * Platform selection for the Host (R01.20, R03.1). `win32`, `darwin`, and
+ * `linux` get their own adapters; every other platform still answers path
+ * checks (they are plain filesystem facts) but refuses launch and open-config
+ * with a clear `unsupported` failure and answers no program icon instead of
+ * crashing.
  */
 import { isAbsolute } from 'node:path'
-import { isDirectory, isFile } from './checks'
+import { exists, isDirectory, isFile } from './checks'
+import { createDarwinPlatform } from './darwin'
+import { createLinuxPlatform } from './linux'
+import { unsupportedOpenConfigMessage, unsupportedPlatformMessage } from './messages'
 import { type Platform, PlatformUnsupportedError } from './types'
 import { createWindowsPlatform } from './windows'
 
 export { buildCommandLine } from './command-line'
+export {
+  createDarwinPlatform,
+  type DarwinPlatformOptions,
+  OPEN_APPLICATION_FLAG,
+  OPEN_EXE,
+} from './darwin'
+export { DESKTOP_ENTRY_SUFFIX, readDesktopExecutable, resolveDesktopExecutable } from './desktop'
+export {
+  type BundleIconFileSystem,
+  type BundleIconOptions,
+  ICNS_PNG_RECORD_PRIORITY,
+  ICNS_SUFFIX,
+  type InfoPlistReader,
+  nodeBundleIconFileSystem,
+  PLUTIL_CONVERT_ARGS,
+  PLUTIL_EXE,
+  type PlistDocumentOptions,
+  readBundleIcon,
+  readBundleIconName,
+  readIcnsPng,
+  readPlistDocument,
+  resolveBundleIconPath,
+} from './icns'
+export { createLinuxPlatform, type LinuxPlatformOptions, XDG_OPEN_EXE } from './linux'
+export {
+  noDesktopSessionMessage,
+  unsupportedOpenConfigMessage,
+  unsupportedPlatformMessage,
+} from './messages'
 export {
   type IconProcess,
   type IconSpawnFn,
@@ -20,6 +53,7 @@ export {
   type Platform,
   PlatformUnsupportedError,
   type ProcessOptions,
+  type ProgramIcon,
   type SpawnFn,
 } from './types'
 export {
@@ -43,41 +77,39 @@ export {
   type WindowsPlatformOptions,
   wmiLaunchFailureReason,
 } from './windows'
+export {
+  DEFAULT_XDG_DATA_DIRECTORIES,
+  type DesktopIconFileSystem,
+  type DesktopIconOptions,
+  nodeDesktopIconFileSystem,
+  readDesktopIcon,
+  readDesktopIconName,
+  XDG_PIXMAPS_DIRECTORY,
+} from './xdg-icons'
 
 /**
- * The message a non-Windows open route reports.
- * @param platform - `process.platform` value.
- * @returns a readable unsupported message.
- */
-export function unsupportedPlatformMessage(platform: string): string {
-  return `launching openers is not supported on ${platform}; dsh-openers currently supports Windows only`
-}
-
-/**
- * The message a non-Windows open-config route reports.
- * @param platform - `process.platform` value.
- * @returns a readable unsupported message.
- */
-export function unsupportedOpenConfigMessage(platform: string): string {
-  return `opening the config folder is not supported on ${platform}; dsh-openers currently supports Windows only`
-}
-
-/**
- * Choose the platform implementation.
+ * Choose the platform implementation (R03.1).
  * @param platform - platform identifier; defaults to the running process.
- * @returns the Windows adapter, or an adapter that refuses launch and open-config and answers no exe icon.
+ * @returns the matching adapter, or an adapter that refuses launch and
+ * open-config and answers no program icon.
  */
 export function createPlatform(platform: NodeJS.Platform = process.platform): Platform {
   if (platform === 'win32') return createWindowsPlatform()
+  if (platform === 'darwin') return createDarwinPlatform()
+  if (platform === 'linux') return createLinuxPlatform()
   return {
     kind: 'unsupported',
     isAbsolute,
     isDirectory,
     isFile,
+    exists,
+    // Without a launcher nothing on this platform is launchable; launch itself
+    // reports the unsupported platform when the user asks for one anyway.
+    isLaunchable: () => false,
     launch: async () => {
       throw new PlatformUnsupportedError(unsupportedPlatformMessage(platform))
     },
-    extractExeIcon: async () => null,
+    extractProgramIcon: async () => null,
     openConfig: async () => {
       throw new PlatformUnsupportedError(unsupportedOpenConfigMessage(platform))
     },

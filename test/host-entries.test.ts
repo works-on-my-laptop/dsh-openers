@@ -92,6 +92,7 @@ describe('PUT /dsh-openers/entries (R01.16)', () => {
     expect(JSON.parse(body())).toEqual({
       revision: 1,
       configPath,
+      platform: 'windows',
       entries: NEW_ENTRIES,
       openers: [],
     })

@@ -44,6 +44,8 @@ const REQUIRED_UI_KEYS = [
   'openers.form.exeHint',
   'openers.form.args',
   'openers.form.argsHint',
+  'openers.form.argsIgnoredBundle',
+  'openers.form.argsIgnoredSaved',
   'openers.form.icon',
   'openers.form.iconHint',
   'openers.form.iconPreview',
@@ -51,6 +53,7 @@ const REQUIRED_UI_KEYS = [
   'openers.form.save',
   'openers.form.saving',
   'openers.form.cancel',
+  'openers.form.close',
   // Delete confirmation.
   'openers.delete.title',
   'openers.delete.message',

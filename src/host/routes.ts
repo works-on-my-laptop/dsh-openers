@@ -14,6 +14,7 @@
  * every write, so two tabs cannot silently overwrite each other.
  */
 import { dirname } from 'node:path'
+import { isApplicationBundle } from '../shared/application-bundle'
 import { buildArgv } from '../shared/args'
 import type { ConfigDocument, Opener } from '../shared/config'
 import { unquotePath } from '../shared/path-text'
@@ -43,6 +44,7 @@ import {
   type IconFileSystem,
   type IconImage,
   type IconResolver,
+  isExeIconPath,
 } from './icons'
 import { generateOpenerId, isAcceptedIconExtension, type OpenerDraft, validateOpenerDraft } from './openers'
 import { resolveIconCacheDir } from './paths'
@@ -122,7 +124,7 @@ export function mount(ctx: DshHost.Context, deps: MountDeps): void {
   const iconCache = createIconCache({ directory: deps.iconCacheDirectory ?? resolveIconCacheDir() })
   const resolveIcon = createIconResolver({
     iconCache,
-    extractExeIcon: (exe) => deps.platform.extractExeIcon(exe),
+    extractProgramIcon: (launchable) => deps.platform.extractProgramIcon(launchable),
     ...(deps.iconFileSystem === undefined ? {} : { fileSystem: deps.iconFileSystem }),
   })
 
@@ -201,7 +203,7 @@ export function mount(ctx: DshHost.Context, deps: MountDeps): void {
       ctx.webServer.register({
         kind: 'prefix',
         path: ICON_ROUTE,
-        handler: (req, res) => handleIcon(ctx, repository, resolveIcon, req, res),
+        handler: (req, res) => handleIcon(ctx, deps.platform, repository, resolveIcon, req, res),
       }),
     `dsh-openers: GET ${ICON_ROUTE}/<id>`,
   )
@@ -406,7 +408,7 @@ async function handleOpeners(
       const opener: Opener = { id, ...validated.opener }
       return { ok: true, openers: [...document.openers, opener], value: opener }
     })
-    sendOpenerMutation(res, result, 201)
+    sendOpenerMutation(res, result, 201, platform)
     return
   }
 
@@ -457,7 +459,7 @@ async function handleOpeners(
         value: opener,
       }
     })
-    sendOpenerMutation(res, result, 200)
+    sendOpenerMutation(res, result, 200, platform)
     return
   }
 
@@ -482,7 +484,12 @@ async function handleOpeners(
 }
 
 /** Answer one successful opener create or edit, and its domain failures. */
-function sendOpenerMutation(res: DshHostResponse, result: MutationResult<Opener>, status: number): void {
+function sendOpenerMutation(
+  res: DshHostResponse,
+  result: MutationResult<Opener>,
+  status: number,
+  platform: Platform,
+): void {
   if (!result.ok) {
     sendMutationFailure(res, result)
     return
@@ -492,7 +499,32 @@ function sendOpenerMutation(res: DshHostResponse, result: MutationResult<Opener>
     sendError(res, 500, 'config-invalid', 'the written opener is missing from the adopted view')
     return
   }
-  sendJson(res, status, { opener, revision: result.view.revision })
+  // R03.5: a macOS bundle is launched through `open -a`, which forwards the
+  // workspace but not the argument template. The save still succeeds; the
+  // marker is what lets the Client show that the template will not be used.
+  const argsIgnored = ignoresArgumentTemplate(platform, opener)
+  sendJson(res, status, {
+    opener,
+    revision: result.view.revision,
+    ...(argsIgnored ? { argsIgnored: true } : {}),
+  })
+}
+
+/**
+ * Whether one saved opener's argument template is ignored by its launch form
+ * (R03.5): only a macOS application bundle is handed to `open -a`, and only a
+ * non-empty template is worth warning about.
+ * @param platform - the platform that will launch this opener.
+ * @param opener - the opener that was just stored.
+ * @returns whether the write answer should carry `argsIgnored: true`.
+ */
+function ignoresArgumentTemplate(platform: Platform, opener: Opener): boolean {
+  return (
+    platform.kind === 'darwin' &&
+    opener.args.length > 0 &&
+    isApplicationBundle(opener.exe) &&
+    platform.isDirectory(opener.exe)
+  )
 }
 
 /** One `opener-not-found` domain rejection for an unknown id. */
@@ -653,10 +685,16 @@ async function handleOpen(
     return
   }
   if (!opener.available) {
-    sendError(res, 404, 'opener-unavailable', `the executable of opener "${opener.id}" does not exist: ${opener.exe}`, {
-      openerId: opener.id,
-      exe: opener.exe,
-    })
+    sendError(
+      res,
+      404,
+      'opener-unavailable',
+      `opener "${opener.id}" cannot be launched on this platform: ${opener.exe}`,
+      {
+        openerId: opener.id,
+        exe: opener.exe,
+      },
+    )
     return
   }
   if (body.path === '' || !platform.isAbsolute(body.path)) {
@@ -744,12 +782,16 @@ async function handleOpenConfig(
 
 /**
  * Answer `GET /dsh-openers/icon/:id` with the opener's icon through the fixed
- * chain — configured custom icon (served image or extracted exe icon), then
- * the opener's own exe icon (R01.12, R02.11). When neither source yields bytes
- * the route answers 404 and the Client keeps its generic glyph. SVG responses
- * cannot run script: they carry `script-src 'none'` and `nosniff`, because the
- * browser opens the bytes as an image document.
+ * chain — configured custom icon (served image or extracted program icon),
+ * then the opener's own program icon (R01.12, R02.11, R03.11). When neither
+ * source yields bytes the route answers 404 and the Client keeps its generic
+ * glyph. The one exception is a `.exe` icon source on a non-Windows platform
+ * (R03.12): that is "no icon configured", so the route answers 204 instead of a
+ * 404 the Client could only turn into the same glyph. SVG responses cannot run
+ * script: they carry `script-src 'none'` and `nosniff`, because the browser
+ * opens the bytes as an image document.
  * @param ctx - Host plugin context (trust fence).
+ * @param platform - platform kind, needed for the `.exe` icon rule (R03.12).
  * @param repository - config reader.
  * @param resolveIcon - the configured icon chain.
  * @param req - request.
@@ -757,6 +799,7 @@ async function handleOpenConfig(
  */
 async function handleIcon(
   ctx: DshHost.Context,
+  platform: Platform,
   repository: ConfigRepository,
   resolveIcon: IconResolver,
   req: DshHostRequest,
@@ -784,8 +827,17 @@ async function handleIcon(
     return
   }
 
-  const icon = await resolveIcon(opener)
+  // R03.12: a `.exe` icon source only means something on Windows. Elsewhere it
+  // counts as no icon at all, so the chain still falls through to the program
+  // icon; only when that yields nothing either does the route answer 204 instead
+  // of 404, because the Client points every row at this route unconditionally.
+  const ignoresExeIcon = platform.kind !== 'windows' && isExeIconPath(opener.icon)
+  const icon = await resolveIcon(ignoresExeIcon ? { icon: null, exe: opener.exe } : opener)
   if (!icon.ok) {
+    if (ignoresExeIcon) {
+      sendNoContent(res)
+      return
+    }
     sendError(res, 404, icon.reason, iconMessage(icon.reason, opener.id))
     return
   }
@@ -796,10 +848,12 @@ async function handleIcon(
  * Answer `GET /dsh-openers/icon-preview?exe=…&icon=…` for the add/edit form
  * (R01.12). Both parameters are interpreted like a saved opener: one matching
  * pair of quotes and surrounding whitespace are stripped, the exe must be an
- * absolute existing file, and a non-empty icon must be an absolute existing
- * file with an accepted icon extension (served image, `.ico`, or `.exe`), so
- * the route never reflects arbitrary file bytes. After validation the same
- * icon chain, security headers, and cache apply.
+ * absolute existing target this platform can launch, and a non-empty icon must
+ * be an absolute existing file with an accepted icon extension (served image,
+ * `.ico`, or `.exe`), so the route never reflects arbitrary file bytes. A
+ * `.exe` icon source on a non-Windows host counts as no icon, exactly as on the
+ * saved-opener route (R03.12), so the chain falls back to the program icon.
+ * After validation the same icon chain, security headers, and cache apply.
  * @param ctx - Host plugin context (trust fence).
  * @param deps - platform path checks.
  * @param resolveIcon - the configured icon chain.
@@ -829,14 +883,24 @@ async function handleIconPreview(
     sendError(res, 404, 'exe-not-absolute', 'the "exe" query parameter must be an absolute path')
     return
   }
-  if (!deps.platform.isFile(exe)) {
+  // R03.3: ask the platform whether it can launch the target, not whether it is
+  // a regular file. A macOS `.app` bundle is a directory and is launchable.
+  if (!deps.platform.exists(exe)) {
     sendError(res, 404, 'exe-not-found', `the "exe" query parameter names no existing file: ${exe}`)
+    return
+  }
+  if (!deps.platform.isLaunchable(exe)) {
+    sendError(res, 404, 'exe-not-launchable', `the "exe" query parameter names no launchable target: ${exe}`)
     return
   }
 
   const rawIcon = unquotePath(query.get('icon') ?? '')
   let icon: string | null = null
-  if (rawIcon !== '') {
+  // R03.12: a `.exe` icon source only means something on Windows. Elsewhere it
+  // is "no icon configured", exactly as on the saved-opener route, so the
+  // chain still falls through to the program icon.
+  const ignoresExeIcon = deps.platform.kind !== 'windows' && isExeIconPath(rawIcon)
+  if (rawIcon !== '' && !ignoresExeIcon) {
     if (!deps.platform.isAbsolute(rawIcon)) {
       sendError(res, 404, 'icon-not-absolute', 'the "icon" query parameter must be an absolute path')
       return
@@ -992,6 +1056,18 @@ function sendError(res: DshHostResponse, status: number, code: string, message: 
 function sendMethodNotAllowed(res: DshHostResponse, allow: string): void {
   res.setHeader('allow', allow)
   sendJson(res, 405, { code: 'method-not-allowed', message: `only ${allow} is supported` })
+}
+
+/**
+ * Write one deliberate "there is no icon here, and that is not an error" answer
+ * (R03.12). The client's `<img>` falls back to its generic glyph either way;
+ * 204 keeps the icon route free of 404s for a configured-but-meaningless source.
+ * @param res - response.
+ */
+function sendNoContent(res: DshHostResponse): void {
+  res.statusCode = 204
+  res.setHeader('cache-control', 'no-store')
+  res.end()
 }
 
 /**

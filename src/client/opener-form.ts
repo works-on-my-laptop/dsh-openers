@@ -4,7 +4,8 @@
  * field/reason translation. No React and no DOM, so the rules are testable
  * without rendering anything.
  */
-import type { OpenerView } from '../shared/config'
+import { isApplicationBundle } from '../shared/application-bundle'
+import type { OpenerView, PlatformKind } from '../shared/config'
 import { OPENER_FIELDS, OPENER_REASONS, type OpenerField, type OpenerReason } from '../shared/opener-fields'
 import { iconTextOf, unquotePath } from '../shared/path-text'
 import type { OpenerInput } from './api'
@@ -75,6 +76,23 @@ export function openerInputOf(values: OpenerFormValues): OpenerInput {
     icon: iconTextOf(values.icon),
     enabled: values.enabled,
   }
+}
+
+/**
+ * Whether the current form describes an argument template the launch form will
+ * ignore (R03.5): only on macOS is a `.app` bundle started through `open -a`,
+ * which forwards the workspace directory but never the template. The Host's
+ * save answer is authoritative; this predicate uses the same facts the form
+ * can see (platform, suffix, non-empty template) so the two agree.
+ * @param values - the form's current exe and argument text.
+ * @param platform - the Host platform from the config view (R03.1).
+ * @returns whether a non-empty template will be ignored.
+ */
+export function argsIgnoredForBundle(
+  values: Pick<OpenerFormValues, 'exe' | 'argsText'>,
+  platform: PlatformKind,
+): boolean {
+  return platform === 'darwin' && isApplicationBundle(unquotePath(values.exe)) && textToArgs(values.argsText).length > 0
 }
 
 /** One field error to render beside its input. */

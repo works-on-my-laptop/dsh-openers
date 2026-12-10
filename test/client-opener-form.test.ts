@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  argsIgnoredForBundle,
   argsToText,
   describeOpenerFailure,
   emptyOpenerForm,
@@ -79,6 +80,21 @@ describe('opener form conversion (R01.9, R01.10)', () => {
         enabled: true,
       }),
     ).toEqual({ name: 'Code', exe: 'C:\\apps\\Code.exe', args: [], icon: 'C:\\icons\\code.png', enabled: true })
+  })
+})
+
+describe('bundle argument warning (R03.5)', () => {
+  it('warns only for a macOS .app target with a non-empty template', () => {
+    expect(argsIgnoredForBundle({ exe: '/Applications/Code.app', argsText: '{path}' }, 'darwin')).toBe(true)
+    expect(argsIgnoredForBundle({ exe: '"/Applications/Code.app"', argsText: '--wait' }, 'darwin')).toBe(true)
+    expect(argsIgnoredForBundle({ exe: '/Applications/Code.app', argsText: '' }, 'darwin')).toBe(false)
+    expect(argsIgnoredForBundle({ exe: '/usr/local/bin/code', argsText: '{path}' }, 'darwin')).toBe(false)
+  })
+
+  it('never warns on a platform that does not launch .app bundles through open -a', () => {
+    expect(argsIgnoredForBundle({ exe: 'C:\\apps\\Code.app', argsText: '{path}' }, 'windows')).toBe(false)
+    expect(argsIgnoredForBundle({ exe: '/Applications/Code.app', argsText: '{path}' }, 'linux')).toBe(false)
+    expect(argsIgnoredForBundle({ exe: '/Applications/Code.app', argsText: '{path}' }, 'unsupported')).toBe(false)
   })
 })
 

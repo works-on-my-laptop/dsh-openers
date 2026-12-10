@@ -51,6 +51,7 @@ export const HOST_ERROR_CODES = [
   'exe-missing',
   'exe-not-absolute',
   'exe-not-found',
+  'exe-not-launchable',
   'icon-not-absolute',
   'icon-not-found',
 ] as const

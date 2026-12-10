@@ -33,6 +33,7 @@ function view(revision: number, ids: readonly string[] = ['vscode', 'fork', 'ter
   return {
     revision,
     configPath: 'C:\\demo\\.dsh\\plugins\\dsh-openers\\settings.json',
+    platform: 'windows',
     entries: ENTRIES,
     openers: ids.map((id) => openerView(id)),
   }

@@ -296,29 +296,29 @@ describe('launch environment', () => {
   })
 })
 
-describe('non-Windows platforms (R01.20)', () => {
-  it.each(['darwin', 'linux'] as const)('refuses to launch on %s with an unsupported failure', async (name) => {
-    const platform = createPlatform(name)
+describe('platforms with no implementation (R01.20, R03.1)', () => {
+  it('refuses to launch with an unsupported failure', async () => {
+    const platform = createPlatform('freebsd')
     expect(platform.kind).toBe('unsupported')
 
-    await expect(platform.launch('C:\\apps\\Code.exe', [], 'C:\\workspace')).rejects.toBeInstanceOf(
+    await expect(platform.launch('/usr/local/bin/code', [], '/workspace')).rejects.toBeInstanceOf(
       PlatformUnsupportedError,
     )
-    await expect(platform.launch('/Applications/Code.app', [], '/workspace')).rejects.toMatchObject({
+    await expect(platform.launch('/usr/local/bin/code', [], '/workspace')).rejects.toMatchObject({
       code: 'unsupported',
-      message: expect.stringContaining(name),
+      message: expect.stringContaining('freebsd'),
     })
   })
 
-  it('refuses to open the config folder on an unsupported platform', async () => {
-    const platform = createPlatform('darwin')
+  it('refuses to open the config folder', async () => {
+    const platform = createPlatform('freebsd')
 
-    await expect(platform.openConfig('/Users/demo/.dsh/plugins/dsh-openers')).rejects.toBeInstanceOf(
+    await expect(platform.openConfig('/home/demo/.dsh/plugins/dsh-openers')).rejects.toBeInstanceOf(
       PlatformUnsupportedError,
     )
-    await expect(platform.openConfig('/Users/demo/.dsh/plugins/dsh-openers')).rejects.toMatchObject({
+    await expect(platform.openConfig('/home/demo/.dsh/plugins/dsh-openers')).rejects.toMatchObject({
       code: 'unsupported',
-      message: expect.stringContaining('darwin'),
+      message: expect.stringContaining('freebsd'),
     })
   })
 
@@ -326,9 +326,9 @@ describe('non-Windows platforms (R01.20)', () => {
     expect(createPlatform('win32').kind).toBe('windows')
   })
 
-  it('reports no exe icon instead of crashing when extraction is unsupported', async () => {
-    await expect(createPlatform('darwin').extractExeIcon('/Applications/Code.app')).resolves.toBeNull()
-    await expect(createPlatform('linux').extractExeIcon('/usr/bin/code')).resolves.toBeNull()
+  it('reports no program icon instead of crashing when extraction is unsupported', async () => {
+    await expect(createPlatform('darwin').extractProgramIcon('/Applications/Code.app')).resolves.toBeNull()
+    await expect(createPlatform('linux').extractProgramIcon('/usr/bin/code')).resolves.toBeNull()
   })
 })
 
@@ -416,7 +416,8 @@ describe('Windows exe icon extraction (R01.12, R01.20)', () => {
     const { spawn } = createIconSpawn({ bytes: PNG_BYTES })
     const platform = createWindowsPlatform({ env: ENV, iconSpawn: spawn })
 
-    const bytes = await platform.extractExeIcon(EXE)
-    expect(bytes === null ? null : [...bytes]).toEqual([...PNG_BYTES])
+    const icon = await platform.extractProgramIcon(EXE)
+    expect(icon === null ? null : [...icon.bytes]).toEqual([...PNG_BYTES])
+    expect(icon?.mediaType).toBe('image/png')
   })
 })

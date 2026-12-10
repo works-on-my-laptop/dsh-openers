@@ -1,6 +1,6 @@
 /**
- * Filesystem path checks behind the platform seam. `isDirectory` and `isFile`
- * only answer structural questions (`stat`), never launch anything.
+ * Filesystem path checks behind the platform seam. `isDirectory`, `isFile`, and
+ * `exists` only answer structural questions (`stat`), never launch anything.
  */
 import { statSync } from 'node:fs'
 
@@ -28,6 +28,22 @@ export function isFile(path: string): boolean {
     return statSync(path).isFile()
   } catch {
     // Missing or unreadable: the opener is simply unavailable.
+    return false
+  }
+}
+
+/**
+ * Whether a path names anything on disk, regardless of its type. Validation uses
+ * this to tell "does not exist" from "exists but cannot be launched here".
+ * @param path - candidate path.
+ * @returns true for any existing path, directories included.
+ */
+export function exists(path: string): boolean {
+  try {
+    statSync(path)
+    return true
+  } catch {
+    // ENOENT/EACCES/ENOTDIR all mean the same thing here: nothing is there.
     return false
   }
 }

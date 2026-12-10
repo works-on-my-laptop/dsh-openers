@@ -1,3 +1,5 @@
-# Keep every checkout at LF. The local machine has core.autocrlf=input, but CI runs on
-# windows-latest, where a CRLF checkout makes `biome check` fail on every file.
+# Keep every checkout at LF, on every platform and in every CI leg. The failure mode is a
+# CRLF checkout — the Windows runner is where it actually bites, since `biome check` then
+# fails on every file before a single test runs — but the rule is global so ubuntu and
+# macos read the same tree.
 * text=auto eol=lf
