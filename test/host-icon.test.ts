@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ICON_PREVIEW_ROUTE, ICON_ROUTE, mount } from '../src/host'
+import type { ProgramIcon } from '../src/host/platform'
 import type { ConfigDocument, Entries, Opener } from '../src/shared/config'
 import { createFakePlatform, createHostContext, request, routeAt } from './support/host'
 
@@ -10,6 +11,8 @@ const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a
 const ICO_BYTES = new Uint8Array([0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x10, 0x10])
 const EXE_PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x10, 0x20, 0x30])
 const SVG_BYTES = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h1"/></svg>')
+const EXE_PNG_ICON: ProgramIcon = { bytes: EXE_PNG_BYTES, mediaType: 'image/png' }
+const EXE_SVG_ICON: ProgramIcon = { bytes: SVG_BYTES, mediaType: 'image/svg+xml' }
 
 const ENTRIES: Entries = {
   headerButton: 'flat',
@@ -270,7 +273,7 @@ describe('icon chain (R01.12)', () => {
     writeSettings(configPath, [openerAt(exePath, null)])
     const { platform, iconExtractions } = createFakePlatform({
       files: [exePath],
-      extractExeIcon: async () => EXE_PNG_BYTES,
+      extractProgramIcon: async () => EXE_PNG_ICON,
     })
     const host = createHostContext()
     mount(host.ctx, { configPath, platform, iconCacheDirectory: join(directory, 'icons') })
@@ -294,7 +297,7 @@ describe('icon chain (R01.12)', () => {
     writeSettings(configPath, [openerAt(exePath, join(directory, 'missing.png'))])
     const { platform, iconExtractions } = createFakePlatform({
       files: [exePath],
-      extractExeIcon: async () => EXE_PNG_BYTES,
+      extractProgramIcon: async () => EXE_PNG_ICON,
     })
     const host = createHostContext()
     mount(host.ctx, { configPath, platform, iconCacheDirectory: join(directory, 'icons') })
@@ -336,7 +339,7 @@ describe('icon chain (R01.12)', () => {
     writeSettings(configPath, [openerAt(exePath, null)])
     const { platform, iconExtractions } = createFakePlatform({
       files: [exePath],
-      extractExeIcon: async () => EXE_PNG_BYTES,
+      extractProgramIcon: async () => EXE_PNG_ICON,
     })
     const host = createHostContext()
     mount(host.ctx, { configPath, platform, iconCacheDirectory: join(directory, 'icons') })
@@ -349,6 +352,96 @@ describe('icon chain (R01.12)', () => {
     expect(second.response.statusCode).toBe(200)
     expect([...second.bytes()]).toEqual([...EXE_PNG_BYTES])
     expect(iconExtractions).toEqual([exePath])
+  })
+
+  it('serves an extracted SVG with its media type and the SVG hardening headers', async () => {
+    const directory = temporaryDirectory()
+    const exePath = join(directory, 'Editor.exe')
+    const iconPath = join(directory, 'tool.exe')
+    writeFileSync(exePath, 'exe')
+    writeFileSync(iconPath, 'tool')
+    const configPath = join(directory, 'settings.json')
+    writeSettings(configPath, [openerAt(exePath, iconPath)])
+    const { platform } = createFakePlatform({
+      files: [exePath, iconPath],
+      extractProgramIcon: async () => EXE_SVG_ICON,
+    })
+    const host = createHostContext()
+    mount(host.ctx, { configPath, platform, iconCacheDirectory: join(directory, 'icons') })
+
+    const { response, bytes } = await request(routeAt(host.routes, ICON_ROUTE), {
+      method: 'GET',
+      url: `${ICON_ROUTE}/editor`,
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.headers['content-type']).toBe('image/svg+xml')
+    expect(response.headers['content-security-policy']).toBe("script-src 'none'")
+    expect(response.headers['x-content-type-options']).toBe('nosniff')
+    expect([...bytes()]).toEqual([...SVG_BYTES])
+  })
+
+  it.each(['darwin', 'linux'] as const)('answers 204 for a configured .exe icon on %s (R03.12)', async (kind) => {
+    const directory = temporaryDirectory()
+    const exePath = join(directory, 'Editor.exe')
+    const iconPath = join(directory, 'tool.exe')
+    writeFileSync(exePath, 'exe')
+    writeFileSync(iconPath, 'tool')
+    const configPath = join(directory, 'settings.json')
+    writeSettings(configPath, [openerAt(exePath, iconPath)])
+    const { platform, iconExtractions } = createFakePlatform({ kind, files: [exePath, iconPath] })
+    const host = createHostContext()
+    mount(host.ctx, { configPath, platform, iconCacheDirectory: join(directory, 'icons') })
+
+    const { response, body } = await request(routeAt(host.routes, ICON_ROUTE), {
+      method: 'GET',
+      url: `${ICON_ROUTE}/editor`,
+    })
+
+    expect(response.statusCode).toBe(204)
+    expect(response.headers['content-type']).toBeUndefined()
+    expect(body()).toBe('')
+    expect(iconExtractions).toEqual([])
+  })
+
+  it('keeps the 404 for an unconfigured icon on a non-Windows platform', async () => {
+    const directory = temporaryDirectory()
+    const exePath = join(directory, 'Editor.exe')
+    writeFileSync(exePath, 'exe')
+    const configPath = join(directory, 'settings.json')
+    writeSettings(configPath, [openerAt(exePath, null)])
+    const { platform } = createFakePlatform({ kind: 'darwin', files: [exePath] })
+    const host = createHostContext()
+    mount(host.ctx, { configPath, platform, iconCacheDirectory: join(directory, 'icons') })
+
+    const { response, body } = await request(routeAt(host.routes, ICON_ROUTE), {
+      method: 'GET',
+      url: `${ICON_ROUTE}/editor`,
+    })
+
+    expect(response.statusCode).toBe(404)
+    expect(JSON.parse(body())).toMatchObject({ code: 'icon-not-configured' })
+  })
+
+  it('keeps the 404 when a Windows .exe icon yields no bytes', async () => {
+    const directory = temporaryDirectory()
+    const exePath = join(directory, 'Editor.exe')
+    const iconPath = join(directory, 'tool.exe')
+    writeFileSync(exePath, 'exe')
+    writeFileSync(iconPath, 'tool')
+    const configPath = join(directory, 'settings.json')
+    writeSettings(configPath, [openerAt(exePath, iconPath)])
+    const { platform } = createFakePlatform({ files: [exePath, iconPath] })
+    const host = createHostContext()
+    mount(host.ctx, { configPath, platform, iconCacheDirectory: join(directory, 'icons') })
+
+    const { response, body } = await request(routeAt(host.routes, ICON_ROUTE), {
+      method: 'GET',
+      url: `${ICON_ROUTE}/editor`,
+    })
+
+    expect(response.statusCode).toBe(404)
+    expect(JSON.parse(body())).toMatchObject({ code: 'icon-unreadable' })
   })
 })
 
@@ -365,14 +458,14 @@ describe('GET /dsh-openers/icon-preview (R01.12)', () => {
    */
   function previewHost<T extends Record<string, string>>(
     prepare: (directory: string) => T,
-    options: { extractExeIcon?: (exe: string) => Promise<Uint8Array | null> } = {},
+    options: { extractProgramIcon?: (launchable: string) => Promise<ProgramIcon | null> } = {},
   ) {
     const directory = temporaryDirectory()
     const paths = prepare(directory)
     const configPath = join(directory, 'settings.json')
     const { platform, iconExtractions } = createFakePlatform({
       files: Object.values(paths),
-      ...(options.extractExeIcon === undefined ? {} : { extractExeIcon: options.extractExeIcon }),
+      ...(options.extractProgramIcon === undefined ? {} : { extractProgramIcon: options.extractProgramIcon }),
     })
     const host = createHostContext()
     mount(host.ctx, { configPath, platform, iconCacheDirectory: join(directory, 'icons') })
@@ -429,7 +522,7 @@ describe('GET /dsh-openers/icon-preview (R01.12)', () => {
         writeFileSync(icon, 'tool')
         return { exe, icon }
       },
-      { extractExeIcon: async () => EXE_PNG_BYTES },
+      { extractProgramIcon: async () => EXE_PNG_ICON },
     )
 
     const { response, bytes } = await request(routeAt(host.routes, ICON_PREVIEW_ROUTE), {
@@ -489,7 +582,7 @@ describe('GET /dsh-openers/icon-preview (R01.12)', () => {
         writeFileSync(exe, 'exe')
         return { exe }
       },
-      { extractExeIcon: async () => EXE_PNG_BYTES },
+      { extractProgramIcon: async () => EXE_PNG_ICON },
     )
 
     const { response, bytes } = await request(routeAt(host.routes, ICON_PREVIEW_ROUTE), {

@@ -342,6 +342,9 @@ export const EXE_ICON_ARGS = ['-NoProfile', '-NonInteractive', '-Command', EXE_I
 /** The default icon spawn: the real Node implementation behind the seam. */
 const realIconSpawn: IconSpawnFn = (command, args, options) => spawn(command, args, options)
 
+/** The media type `System.Drawing` always saves its extracted icon as (R03.11). */
+const WINDOWS_ICON_MEDIA_TYPE = 'image/png'
+
 /** What one extraction lets tests replace. */
 export interface WindowsIconExtractionOptions {
   /** Spawn seam; defaults to `node:child_process.spawn`. */
@@ -457,7 +460,11 @@ export function createWindowsPlatform(options: WindowsPlatformOptions = {}): Pla
     // Windows launches existing regular files and nothing else (R03.2).
     isLaunchable: isFile,
     launch: (exe, argv, cwd) => launchProcess(spawnImpl, env, exe, argv, cwd),
-    extractExeIcon: (exe) => extractWindowsExeIcon(exe, { spawn: iconSpawnImpl, env }),
+    extractProgramIcon: async (launchable) => {
+      const bytes = await extractWindowsExeIcon(launchable, { spawn: iconSpawnImpl, env })
+      // The helper saves through `System.Drawing`, which only writes PNG.
+      return bytes === null ? null : { bytes, mediaType: WINDOWS_ICON_MEDIA_TYPE }
+    },
     openConfig: (directory) => openConfigWith(spawnImpl, env, directory),
   }
 }

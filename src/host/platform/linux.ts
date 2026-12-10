@@ -61,8 +61,8 @@ export function createLinuxPlatform(options: LinuxPlatformOptions = {}): Platfor
     isFile: isFilePath,
     exists: existsPath,
     isLaunchable: (path) => isFilePath(path) && isExecutablePath(path),
-    // Icon extraction arrives with the Linux implementation.
-    extractExeIcon: async () => null,
+    // Icon extraction arrives with the Linux implementation (R03.10).
+    extractProgramIcon: async () => null,
     launch: async () => {
       throw new PlatformUnsupportedError(unsupportedPlatformMessage('linux'))
     },

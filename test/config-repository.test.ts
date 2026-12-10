@@ -30,7 +30,7 @@ function fakePlatform(availableFiles: readonly string[] = []): Platform {
     exists: (path) => files.has(path),
     isLaunchable: (path) => files.has(path),
     launch: async () => {},
-    extractExeIcon: async () => null,
+    extractProgramIcon: async () => null,
     openConfig: async () => {},
   }
 }

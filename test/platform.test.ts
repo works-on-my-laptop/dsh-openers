@@ -326,9 +326,9 @@ describe('non-Windows platforms (R01.20)', () => {
     expect(createPlatform('win32').kind).toBe('windows')
   })
 
-  it('reports no exe icon instead of crashing when extraction is unsupported', async () => {
-    await expect(createPlatform('darwin').extractExeIcon('/Applications/Code.app')).resolves.toBeNull()
-    await expect(createPlatform('linux').extractExeIcon('/usr/bin/code')).resolves.toBeNull()
+  it('reports no program icon instead of crashing when extraction is unsupported', async () => {
+    await expect(createPlatform('darwin').extractProgramIcon('/Applications/Code.app')).resolves.toBeNull()
+    await expect(createPlatform('linux').extractProgramIcon('/usr/bin/code')).resolves.toBeNull()
   })
 })
 
@@ -416,7 +416,8 @@ describe('Windows exe icon extraction (R01.12, R01.20)', () => {
     const { spawn } = createIconSpawn({ bytes: PNG_BYTES })
     const platform = createWindowsPlatform({ env: ENV, iconSpawn: spawn })
 
-    const bytes = await platform.extractExeIcon(EXE)
-    expect(bytes === null ? null : [...bytes]).toEqual([...PNG_BYTES])
+    const icon = await platform.extractProgramIcon(EXE)
+    expect(icon === null ? null : [...icon.bytes]).toEqual([...PNG_BYTES])
+    expect(icon?.mediaType).toBe('image/png')
   })
 })

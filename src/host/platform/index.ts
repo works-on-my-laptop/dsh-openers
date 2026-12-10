@@ -2,7 +2,7 @@
  * Platform selection for the Host (R01.20, R03.1). `win32`, `darwin`, and
  * `linux` get their own adapters; every other platform still answers path
  * checks (they are plain filesystem facts) but refuses launch and open-config
- * with a clear `unsupported` failure and answers no exe icon instead of
+ * with a clear `unsupported` failure and answers no program icon instead of
  * crashing.
  */
 import { isAbsolute } from 'node:path'
@@ -27,6 +27,7 @@ export {
   type Platform,
   PlatformUnsupportedError,
   type ProcessOptions,
+  type ProgramIcon,
   type SpawnFn,
 } from './types'
 export {
@@ -55,7 +56,7 @@ export {
  * Choose the platform implementation (R03.1).
  * @param platform - platform identifier; defaults to the running process.
  * @returns the matching adapter, or an adapter that refuses launch and
- * open-config and answers no exe icon.
+ * open-config and answers no program icon.
  */
 export function createPlatform(platform: NodeJS.Platform = process.platform): Platform {
   if (platform === 'win32') return createWindowsPlatform()
@@ -73,7 +74,7 @@ export function createPlatform(platform: NodeJS.Platform = process.platform): Pl
     launch: async () => {
       throw new PlatformUnsupportedError(unsupportedPlatformMessage(platform))
     },
-    extractExeIcon: async () => null,
+    extractProgramIcon: async () => null,
     openConfig: async () => {
       throw new PlatformUnsupportedError(unsupportedOpenConfigMessage(platform))
     },

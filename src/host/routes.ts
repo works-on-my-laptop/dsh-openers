@@ -43,6 +43,7 @@ import {
   type IconFileSystem,
   type IconImage,
   type IconResolver,
+  isExeIconPath,
 } from './icons'
 import { generateOpenerId, isAcceptedIconExtension, type OpenerDraft, validateOpenerDraft } from './openers'
 import { resolveIconCacheDir } from './paths'
@@ -122,7 +123,7 @@ export function mount(ctx: DshHost.Context, deps: MountDeps): void {
   const iconCache = createIconCache({ directory: deps.iconCacheDirectory ?? resolveIconCacheDir() })
   const resolveIcon = createIconResolver({
     iconCache,
-    extractExeIcon: (exe) => deps.platform.extractExeIcon(exe),
+    extractProgramIcon: (launchable) => deps.platform.extractProgramIcon(launchable),
     ...(deps.iconFileSystem === undefined ? {} : { fileSystem: deps.iconFileSystem }),
   })
 
@@ -201,7 +202,7 @@ export function mount(ctx: DshHost.Context, deps: MountDeps): void {
       ctx.webServer.register({
         kind: 'prefix',
         path: ICON_ROUTE,
-        handler: (req, res) => handleIcon(ctx, repository, resolveIcon, req, res),
+        handler: (req, res) => handleIcon(ctx, deps.platform, repository, resolveIcon, req, res),
       }),
     `dsh-openers: GET ${ICON_ROUTE}/<id>`,
   )
@@ -750,12 +751,16 @@ async function handleOpenConfig(
 
 /**
  * Answer `GET /dsh-openers/icon/:id` with the opener's icon through the fixed
- * chain — configured custom icon (served image or extracted exe icon), then
- * the opener's own exe icon (R01.12, R02.11). When neither source yields bytes
- * the route answers 404 and the Client keeps its generic glyph. SVG responses
- * cannot run script: they carry `script-src 'none'` and `nosniff`, because the
- * browser opens the bytes as an image document.
+ * chain — configured custom icon (served image or extracted program icon),
+ * then the opener's own program icon (R01.12, R02.11, R03.11). When neither
+ * source yields bytes the route answers 404 and the Client keeps its generic
+ * glyph. The one exception is a `.exe` icon source on a non-Windows platform
+ * (R03.12): that is "no icon configured", so the route answers 204 instead of a
+ * 404 the Client could only turn into the same glyph. SVG responses cannot run
+ * script: they carry `script-src 'none'` and `nosniff`, because the browser
+ * opens the bytes as an image document.
  * @param ctx - Host plugin context (trust fence).
+ * @param platform - platform kind, needed for the `.exe` icon rule (R03.12).
  * @param repository - config reader.
  * @param resolveIcon - the configured icon chain.
  * @param req - request.
@@ -763,6 +768,7 @@ async function handleOpenConfig(
  */
 async function handleIcon(
   ctx: DshHost.Context,
+  platform: Platform,
   repository: ConfigRepository,
   resolveIcon: IconResolver,
   req: DshHostRequest,
@@ -787,6 +793,14 @@ async function handleIcon(
   const opener = result.view.openers.find((candidate) => candidate.id === id)
   if (opener === undefined) {
     sendError(res, 404, 'opener-not-found', `no opener with id "${id}"`)
+    return
+  }
+
+  // R03.12: a `.exe` icon source only means something on Windows. Elsewhere it
+  // counts as no icon at all: the stored icon URL answers 204, never a 404,
+  // because the Client points every row at this route unconditionally.
+  if (platform.kind !== 'windows' && isExeIconPath(opener.icon)) {
+    sendNoContent(res)
     return
   }
 
@@ -998,6 +1012,18 @@ function sendError(res: DshHostResponse, status: number, code: string, message: 
 function sendMethodNotAllowed(res: DshHostResponse, allow: string): void {
   res.setHeader('allow', allow)
   sendJson(res, 405, { code: 'method-not-allowed', message: `only ${allow} is supported` })
+}
+
+/**
+ * Write one deliberate "there is no icon here, and that is not an error" answer
+ * (R03.12). The client's `<img>` falls back to its generic glyph either way;
+ * 204 keeps the icon route free of 404s for a configured-but-meaningless source.
+ * @param res - response.
+ */
+function sendNoContent(res: DshHostResponse): void {
+  res.statusCode = 204
+  res.setHeader('cache-control', 'no-store')
+  res.end()
 }
 
 /**

@@ -1,23 +1,26 @@
 /**
- * The opener icon chain (R01.12, R02.11): custom icon → exe icon → none. The
- * custom icon is either served as-is (png, jpg, jpeg, webp, svg, ico) or, for a
- * configured `.exe`, its embedded icon is extracted. The Host owns every
- * decision here — which configured file is readable and safe to serve, whether
- * an extracted icon already exists for this executable version, and what media
- * type the bytes are served with. The Client only consumes URLs and keeps its
- * inline generic glyph as the final fallback.
+ * The opener icon chain (R01.12, R02.11, R03.11): custom icon → program icon →
+ * none. The custom icon is either served as-is (png, jpg, jpeg, webp, svg, ico)
+ * or, for a configured `.exe`, its embedded icon is extracted. The Host owns
+ * every decision here — which configured file is readable and safe to serve,
+ * whether an extracted icon already exists for this executable version, and
+ * what media type the bytes are served with. The media type always comes from
+ * the platform extractor; nothing here assumes PNG. The Client only consumes
+ * URLs and keeps its inline generic glyph as the final fallback.
  *
  * Custom images and `.ico` files are read on demand, so replacing the file
- * shows up on the next request. Exe icons — for the opener or for a configured
- * `.exe` icon — are extracted once per executable version and cached under
- * `$DSH_HOME/cache/dsh-openers/icons/`; a cache hit never invokes the extractor.
- * Every failure in this module (unreadable file, unsupported extension,
- * extraction crash, cache I/O) degrades to "no icon", never to a route failure.
+ * shows up on the next request. Program icons — for the opener or for a
+ * configured `.exe` icon — are extracted once per executable version and cached
+ * under `$DSH_HOME/cache/dsh-openers/icons/`; a cache hit never invokes the
+ * extractor. Every failure in this module (unreadable file, unsupported
+ * extension, extraction crash, cache I/O) degrades to "no icon", never to a
+ * route failure.
  */
 import { readFileSync, statSync } from 'node:fs'
 import { extname } from 'node:path'
 import type { Opener } from '../shared/config'
 import type { ExeFileStat, IconCache } from './icon-cache'
+import type { ProgramIcon } from './platform/types'
 import { isPngBytes } from './png'
 
 /** The media type each icon extension served as-is uses (R01.10, R02.11). */
@@ -33,8 +36,8 @@ const ICON_MEDIA_TYPES: Readonly<Record<string, string>> = {
 /** A configured `.exe` is not served directly; its embedded icon is extracted. */
 const EXE_ICON_EXTENSION = 'exe'
 
-/** How an extracted exe icon is served; `System.Drawing` always saves PNG. */
-const EXE_ICON_MEDIA_TYPE = 'image/png'
+/** The media type shape the icon route can send; a broken extractor answer is no icon. */
+const MEDIA_TYPE_PATTERN = /^image\/[a-z0-9.+-]+$/u
 
 /** Reads custom icon bytes; injectable so a test can make a configured file unreadable. */
 export interface IconFileSystem {
@@ -76,6 +79,16 @@ function iconExtension(path: string): string {
 }
 
 /**
+ * Whether one configured icon path names a `.exe` whose embedded icon is
+ * extracted instead of served directly (R01.12, R03.12).
+ * @param path - configured icon path, or null when none is configured.
+ * @returns whether the icon source is an executable.
+ */
+export function isExeIconPath(path: string | null): boolean {
+  return path !== null && iconExtension(path) === EXE_ICON_EXTENSION
+}
+
+/**
  * Map an icon path to the media type it is served with when served as-is.
  * @param path - configured icon path.
  * @returns the media type, or undefined for an extension this plugin does not
@@ -95,19 +108,30 @@ export function statExeFile(path: string): ExeFileStat | null {
     const stat = statSync(path)
     return stat.isFile() ? { mtimeMs: stat.mtimeMs, size: stat.size } : null
   } catch {
-    // Missing, unreadable, or a directory: no exe icon either way.
+    // Missing, unreadable, or a directory: no program icon either way.
     return null
   }
+}
+
+/**
+ * Whether one extractor answer can be served as an icon: the media type must be
+ * a plain image type, and PNG-labelled bytes must actually be PNG (R03.11).
+ * @param icon - extractor answer.
+ * @returns whether the bytes and their media type agree.
+ */
+function isServableIcon(icon: ProgramIcon): boolean {
+  if (!MEDIA_TYPE_PATTERN.test(icon.mediaType)) return false
+  return icon.mediaType !== 'image/png' || isPngBytes(icon.bytes)
 }
 
 /** What the resolver depends on; every source is replaceable in tests. */
 export interface IconResolverOptions {
   /** Custom-image reader; defaults to `node:fs`. */
   readonly fileSystem?: IconFileSystem
-  /** The exe icon cache, normally under `$DSH_HOME/cache/dsh-openers/icons`. */
+  /** The program icon cache, normally under `$DSH_HOME/cache/dsh-openers/icons`. */
   readonly iconCache: IconCache
-  /** Platform extractor; a rejection is treated as "no exe icon" (R01.20). */
-  readonly extractExeIcon: (exe: string) => Promise<Uint8Array | null>
+  /** Platform extractor; a rejection is treated as "no program icon" (R01.20). */
+  readonly extractProgramIcon: (launchable: string) => Promise<ProgramIcon | null>
   /** Executable file information; defaults to `statSync`. */
   readonly readExeStat?: (exe: string) => ExeFileStat | null
 }
@@ -120,18 +144,18 @@ export type IconResolver = (opener: Pick<Opener, 'icon' | 'exe'>) => Promise<Ico
  * from a configured executable.
  * @param opener - the stored opener; only its `icon` path is read.
  * @param fileSystem - byte reader.
- * @param resolveExeIcon - cached extractor for `.exe` icon paths.
+ * @param resolveProgramIcon - cached extractor for `.exe` icon paths.
  * @returns the image bytes and media type, or why there is nothing to serve.
  */
 async function resolveCustomIcon(
   opener: Pick<Opener, 'icon'>,
   fileSystem: IconFileSystem,
-  resolveExeIcon: (exe: string) => Promise<Uint8Array | null>,
+  resolveProgramIcon: (launchable: string) => Promise<ProgramIcon | null>,
 ): Promise<IconResolution> {
   if (opener.icon === null) return { ok: false, reason: 'icon-not-configured' }
-  if (iconExtension(opener.icon) === EXE_ICON_EXTENSION) {
-    const bytes = await resolveExeIcon(opener.icon)
-    if (bytes !== null) return { ok: true, image: { bytes, mediaType: EXE_ICON_MEDIA_TYPE } }
+  if (isExeIconPath(opener.icon)) {
+    const icon = await resolveProgramIcon(opener.icon)
+    if (icon !== null) return { ok: true, image: icon }
     return { ok: false, reason: 'icon-unreadable' }
   }
   const mediaType = iconMediaType(opener.icon)
@@ -146,43 +170,45 @@ async function resolveCustomIcon(
 /**
  * Build the icon resolver for one mount.
  * @param options - cache, extractor, and reader seams.
- * @returns a resolver that answers custom icon, then exe icon, then no icon.
+ * @returns a resolver that answers custom icon, then program icon, then no icon.
  */
 export function createIconResolver(options: IconResolverOptions): IconResolver {
   const fileSystem = options.fileSystem ?? nodeIconFileSystem
   const readExeStat = options.readExeStat ?? statExeFile
 
   /**
-   * Resolve the exe icon for one executable version, extracting only on a cache miss.
-   * @param exe - absolute executable path.
-   * @returns PNG bytes, or null when this executable yields no icon.
+   * Resolve the program icon for one executable version, extracting only on a
+   * cache miss.
+   * @param launchable - absolute launchable path.
+   * @returns the image bytes and their media type, or null when this target
+   * yields no icon.
    */
-  async function resolveExeIcon(exe: string): Promise<Uint8Array | null> {
-    const stat = readExeStat(exe)
+  async function resolveProgramIcon(launchable: string): Promise<ProgramIcon | null> {
+    const stat = readExeStat(launchable)
     if (stat === null) return null
-    const cached = options.iconCache.read(exe, stat)
+    const cached = options.iconCache.readImage(launchable, stat)
     if (cached !== null) return cached
-    let bytes: Uint8Array | null
+    let extracted: ProgramIcon | null
     try {
-      bytes = await options.extractExeIcon(exe)
+      extracted = await options.extractProgramIcon(launchable)
     } catch {
-      // An unsupported or broken extractor is simply "no exe icon" (R01.20).
+      // An unsupported or broken extractor is simply "no program icon" (R01.20).
       return null
     }
-    if (bytes === null || !isPngBytes(bytes)) return null
+    if (extracted === null || !isServableIcon(extracted)) return null
     try {
-      options.iconCache.write(exe, stat, bytes)
+      options.iconCache.write(launchable, stat, extracted.bytes, extracted.mediaType)
     } catch {
       // Caching is an optimization; the extracted bytes are still served.
     }
-    return bytes
+    return extracted
   }
 
   return async (opener) => {
-    const custom = await resolveCustomIcon(opener, fileSystem, resolveExeIcon)
+    const custom = await resolveCustomIcon(opener, fileSystem, resolveProgramIcon)
     if (custom.ok) return custom
-    const bytes = await resolveExeIcon(opener.exe)
-    if (bytes !== null) return { ok: true, image: { bytes, mediaType: EXE_ICON_MEDIA_TYPE } }
+    const icon = await resolveProgramIcon(opener.exe)
+    if (icon !== null) return { ok: true, image: icon }
     // When neither source yields bytes, the custom-icon failure is the useful
     // reason; with no configured icon it is `icon-not-configured`.
     return custom

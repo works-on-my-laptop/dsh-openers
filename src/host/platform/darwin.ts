@@ -44,8 +44,8 @@ export function createDarwinPlatform(options: DarwinPlatformOptions = {}): Platf
     isFile: isFilePath,
     exists: existsPath,
     isLaunchable: (path) => isFilePath(path) || (path.endsWith(APPLICATION_SUFFIX) && isDirectoryPath(path)),
-    // Icon extraction arrives with the macOS implementation.
-    extractExeIcon: async () => null,
+    // Icon extraction arrives with the macOS implementation (R03.9).
+    extractProgramIcon: async () => null,
     launch: async () => {
       throw new PlatformUnsupportedError(unsupportedPlatformMessage('darwin'))
     },

@@ -71,6 +71,18 @@ export interface IconProcess {
 /** The spawn function icon extraction calls; injectable so tests supply a fake. */
 export type IconSpawnFn = (command: string, args: readonly string[], options: IconSpawnOptions) => IconProcess
 
+/**
+ * One program icon as the platform seam returns it (R03.11): the image bytes
+ * and the media type they must be served with. Nothing outside the extractor
+ * may assume PNG, because macOS and Linux extractors answer other formats.
+ */
+export interface ProgramIcon {
+  /** Raw image bytes. */
+  readonly bytes: Uint8Array
+  /** Media type matching the extracted image, such as `image/png`. */
+  readonly mediaType: string
+}
+
 /** The platform surface the Host depends on. */
 export interface Platform {
   /** Which implementation answered; `unsupported` still answers path checks. */
@@ -102,12 +114,13 @@ export interface Platform {
    */
   launch(exe: string, argv: readonly string[], cwd: string): Promise<void>
   /**
-   * Read one executable's embedded icon as PNG bytes (R01.12). An unsupported
-   * platform, a missing file, or an extraction failure answers `null`; the icon
-   * chain then falls back to the generic glyph instead of failing a route.
-   * @param exe - configured executable path.
+   * Read one launchable target's own icon together with its media type
+   * (R01.12, R03.11). An unsupported platform, a target with no icon, or an
+   * extraction failure answers `null`; the icon chain then falls back to the
+   * generic glyph instead of failing a route.
+   * @param launchable - configured launchable target path.
    */
-  extractExeIcon(exe: string): Promise<Uint8Array | null>
+  extractProgramIcon(launchable: string): Promise<ProgramIcon | null>
   /**
    * Open one absolute directory in the platform's file manager (R01.24).
    * The path is passed as data, never concatenated into a command.

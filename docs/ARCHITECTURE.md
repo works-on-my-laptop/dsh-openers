@@ -119,7 +119,7 @@ ctx.contextMenus.open({ kind: 'dsh-openers.openers', value: { path } }, point)
 | `PUT` | `/dsh-openers/openers/:id/enabled` | `{revision, enabled}` | `200` 新配置视图 |
 | `POST` | `/dsh-openers/open` | `{openerId, path}` | `200` `{opened: true}` |
 | `POST` | `/dsh-openers/open-config` | 无；忽略任何客户端路径 | `200` `{opened: true}` |
-| `GET` | `/dsh-openers/icon/:id` | 无 | `200` 图标字节；没有图标时 `404` |
+| `GET` | `/dsh-openers/icon/:id` | 无 | `200` 图标字节；没有图标时 `404`；非 Windows 上 `icon` 是 `.exe` 时 `204` |
 | `GET` | `/dsh-openers/icon-preview?exe=…&icon=…` | 查询参数 | `200` 图标字节；没有图标或参数不合法时 `404` |
 
 常见失败：
@@ -236,9 +236,13 @@ ctx.contextMenus.open({ kind: 'dsh-openers.openers', value: { path } }, point)
 1. 配置里的自定义图标 `icon`：
    - `png`、`jpg` / `jpeg`、`webp`、`svg` 原样返回，媒体类型按扩展名映射；
    - `ico` 原样返回，媒体类型 `image/x-icon`；
-   - `exe` 不直接返回，提取它内嵌的图标并以 PNG 返回。
-2. 打开程序自身 `exe` 的内嵌图标（提取，PNG）。
+   - `exe` 不直接返回，提取它内嵌的图标，媒体类型由提取器随字节给出（Windows 为 PNG）。
+2. 打开程序自身 `exe` 的内嵌图标（提取，媒体类型由平台提取器给出）。
 3. 两者都没有：答 `404`，Client 用内联的通用字形兜底。
+
+例外是 R03.12：非 Windows 平台上，图标源配成 `.exe` 没有意义，按「未配置」处理。图标路由对
+这一种情形答 `204 No Content`，不答 `404`——Client 对每条打开程序都无条件指向图标 URL，
+204 表示「这里本来就没有图」，`<img>` 仍落通用字形。其余没有图标的原因仍然是 `404`。
 
 表单预览走 `GET /dsh-openers/icon-preview?exe=…&icon=…`：参数按已保存的打开程序同样处理——
 去掉成对引号、只接受绝对路径、只接受受支持的扩展名——然后走同一条图标链、同一套响应头与缓存。
@@ -246,12 +250,15 @@ ctx.contextMenus.open({ kind: 'dsh-openers.openers', value: { path } }, point)
 
 ### 缓存
 
-提取出的可执行文件图标缓存在 `$DSH_HOME/cache/dsh-openers/icons/`。缓存键是
-「可执行文件路径 + 修改时间 + 大小」的 SHA-256，文件名是 `<hash>.png`：
+提取出的程序图标缓存在 `$DSH_HOME/cache/dsh-openers/icons/`。缓存键是
+「目标路径 + 修改时间 + 大小」的 SHA-256，文件名是 `<hash>.png`（后缀是历史名，条目自己记录真实媒体类型）：
 
+- 每个条目在字节前记录提取器给出的媒体类型，读取时随字节一起返回，图标链不再假定 PNG；
+- 同一目标版本只有一个条目文件，新提取的媒体类型覆盖旧条目，不会把 SVG 当 PNG 发出去；
+- 没有媒体类型标记的旧条目只有在字节确实是 PNG 时才当作 `image/png`，否则视为未命中；
 - 换掉可执行文件后键变了，旧条目自然失效，不需要显式清理；
 - 命中缓存时完全不启动提取器；
-- 缓存读不到、损坏（不是 PNG）或写不进去都只意味着「这次多提取一次」，不会让路由失败；
+- 缓存读不到、损坏（媒体类型与字节不符）或写不进去都只意味着「这次多提取一次」，不会让路由失败；
 - 写入同样是临时文件 + `rename`。
 
 ### 刷新与加固
@@ -351,7 +358,7 @@ WMI 真正拒绝启动时不回退，按 `502` 上报；返回码 2 / 3 是权�
 | `isDirectory` / `isFile` / `exists` | 判断路径是否存在、类型是否匹配；`exists` 不分类型 |
 | `isLaunchable(path)` | 按平台判据回答这个路径能不能启动（R03.2） |
 | `launch(exe, argv, cwd)` | 启动打开程序，成功即 resolve |
-| `extractExeIcon(exe)` | 读可执行文件内嵌图标，失败答 `null` |
+| `extractProgramIcon(launchable)` | 读可启动目标自己的图标，连同媒体类型一起返回；失败答 `null` |
 | `openConfig(directory)` | 用文件管理器打开目录 |
 
 路由、配置仓库与界面只依赖这个接口，不直接假设 Windows。`isLaunchable` 的判据按平台固定：
@@ -365,14 +372,14 @@ Linux 是存在的普通文件且带可执行位。`exists` 单独回答「路�
 - 启动走上面那条 WMI helper，回退到 detached spawn；
 - 打开配置目录用 `Start-Process`，对一个目录调用会打开文件管理器；
 - 图标提取用 PowerShell + `System.Drawing`：helper 把 PNG 写进私有临时目录，路径通过环境变量传入，
-  宿主读回并校验 PNG 魔数；任何一步失败都答 `null`。
+  宿主读回并校验 PNG 魔数；任何一步失败都答 `null`，成功时媒体类型是 `image/png`。
 
 ### macOS 与 Linux 实现
 
 - 路径判断用 POSIX 规则；
 - `isLaunchable` 按上面的平台判据执行：macOS 额外接受 `.app` 目录，Linux 的「可执行位」
   用 `accessSync(..., X_OK)` 查询；
-- `extractExeIcon` 答 `null`；
+- `extractProgramIcon` 答 `null`；
 - `launch` 与 `openConfig` 仍抛 `PlatformUnsupportedError`，路由答 `501 unsupported`；
 - 可执行位检查是平台适配器的注入点，测试不需要真实的 POSIX 文件模式。
 
@@ -383,14 +390,14 @@ Linux 是存在的普通文件且带可执行位。`exists` 单独回答「路�
 - 路径检查照常，因为它们只是文件系统事实；
 - `isLaunchable` 一律答 `false`：没有启动实现，就没有可启动的路径；
 - `launch` 与 `openConfig` 抛 `PlatformUnsupportedError`，路由答 `501 unsupported`；
-- `extractExeIcon` 答 `null`，依赖它的图标来源直接落空，最终显示通用字形。
+- `extractProgramIcon` 答 `null`，依赖它的图标来源直接落空，最终显示通用字形。
 
 配置读取与设置页照常工作：不属于当前平台的打开程序在视图里标为不可用，入口隐藏，
 配置其余部分照常加载。点开不可用的打开程序会得到失败弹窗。
 
 ### 不支持的能力
 
-- macOS 与 Linux 上的启动、打开配置目录与可执行文件图标提取；
+- macOS 与 Linux 上的启动、打开配置目录与程序图标提取；
 - 已安装应用的自动发现——可执行文件路径要手填；
 - 原生文件选择器——可执行文件与图标都是文本输入；
 - 配置文件的导入与导出——配置段只有复制路径、打开配置文件目录、重新加载；

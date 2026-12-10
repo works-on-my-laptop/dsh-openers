@@ -2,7 +2,7 @@
  * Fake Host context and request/response plumbing shared by the Host route
  * tests. Everything here is offline: no listener, no socket, no real spawn.
  */
-import type { Platform } from '../../src/host/platform'
+import type { Platform, ProgramIcon } from '../../src/host/platform'
 
 export interface FakeResponse {
   statusCode: number
@@ -158,8 +158,11 @@ export interface FakePlatformOptions {
   notLaunchable?: Iterable<string>
   /** Replace the default recording launcher, e.g. to reject. */
   launch?: (exe: string, argv: readonly string[], cwd: string) => Promise<void>
-  /** Replace the default exe icon extractor, e.g. to answer PNG bytes or fail. */
-  extractExeIcon?: (exe: string) => Promise<Uint8Array | null>
+  /**
+   * Replace the program icon extractor: answer PNG bytes with `image/png`, SVG
+   * bytes with `image/svg+xml`, or `null` for "this target has no icon".
+   */
+  extractProgramIcon?: (launchable: string) => Promise<ProgramIcon | null>
   /** Replace the default recording open-config action, e.g. to reject. */
   openConfig?: (directory: string) => Promise<void>
 }
@@ -190,9 +193,9 @@ export function createFakePlatform(options: FakePlatformOptions = {}): {
       (async (exe, argv, cwd) => {
         launches.push({ exe, argv, cwd })
       }),
-    extractExeIcon: async (exe) => {
-      iconExtractions.push(exe)
-      return options.extractExeIcon === undefined ? null : options.extractExeIcon(exe)
+    extractProgramIcon: async (launchable) => {
+      iconExtractions.push(launchable)
+      return options.extractProgramIcon === undefined ? null : options.extractProgramIcon(launchable)
     },
     openConfig:
       options.openConfig ??

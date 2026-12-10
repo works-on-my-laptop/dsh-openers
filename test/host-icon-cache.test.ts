@@ -135,4 +135,67 @@ describe('exe icon cache (R01.12)', () => {
     expect(() => cache.write('C:\\apps\\Code.exe', STAT, PNG_BYTES)).not.toThrow()
     expect(writes).toEqual([])
   })
+
+  it('stores the media type with the bytes and reads both back (R03.11)', () => {
+    const directory = temporaryDirectory()
+    const cache = createIconCache({ directory })
+    const svgBytes = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>')
+
+    cache.write('C:\\apps\\Code.exe', STAT, svgBytes, 'image/svg+xml')
+
+    expect(cache.readImage('C:\\apps\\Code.exe', STAT)).toEqual({
+      bytes: svgBytes,
+      mediaType: 'image/svg+xml',
+    })
+  })
+
+  it('replaces an entry of one media type instead of cross-hitting the other', () => {
+    const directory = temporaryDirectory()
+    const cache = createIconCache({ directory })
+    const svgBytes = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>')
+
+    cache.write('C:\\apps\\Code.exe', STAT, svgBytes, 'image/svg+xml')
+    cache.write('C:\\apps\\Code.exe', STAT, PNG_BYTES)
+
+    expect(cache.readImage('C:\\apps\\Code.exe', STAT)).toEqual({
+      bytes: PNG_BYTES,
+      mediaType: 'image/png',
+    })
+    expect(cachedFiles(directory)).toHaveLength(1)
+  })
+
+  it('serves a legacy entry that holds only PNG bytes as image/png', () => {
+    const directory = temporaryDirectory()
+    writeFileSync(join(directory, iconCacheFileName('C:\\apps\\Code.exe', STAT)), PNG_BYTES)
+    const cache = createIconCache({ directory })
+
+    expect(cache.readImage('C:\\apps\\Code.exe', STAT)).toEqual({
+      bytes: PNG_BYTES,
+      mediaType: 'image/png',
+    })
+  })
+
+  it('treats a legacy entry holding non-PNG bytes as a miss, never as PNG', () => {
+    const directory = temporaryDirectory()
+    const svgBytes = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>')
+    writeFileSync(join(directory, iconCacheFileName('C:\\apps\\Code.exe', STAT)), svgBytes)
+    const cache = createIconCache({ directory })
+
+    expect(cache.readImage('C:\\apps\\Code.exe', STAT)).toBeNull()
+    expect(cache.read('C:\\apps\\Code.exe', STAT)).toBeNull()
+  })
+
+  it('rejects an entry whose PNG label does not match its bytes', () => {
+    const directory = temporaryDirectory()
+    const svgBytes = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>')
+    const entry = Buffer.concat([
+      Buffer.from('dsh-openers-icon/1\n', 'utf8'),
+      Buffer.from('image/png\n', 'utf8'),
+      svgBytes,
+    ])
+    writeFileSync(join(directory, iconCacheFileName('C:\\apps\\Code.exe', STAT)), entry)
+    const cache = createIconCache({ directory })
+
+    expect(cache.readImage('C:\\apps\\Code.exe', STAT)).toBeNull()
+  })
 })
