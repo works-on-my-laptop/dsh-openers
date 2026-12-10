@@ -7,7 +7,7 @@
  */
 import { type ChangeEvent, type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { OpenerView } from '../shared/config'
+import type { OpenerView, PlatformKind } from '../shared/config'
 import type { OpenerField } from '../shared/opener-fields'
 import { createOpener, removeOpener, updateOpener } from './config-store'
 import { backdropMouseDown, trapKeyDown } from './dialog-focus'
@@ -40,20 +40,27 @@ interface DialogProps {
 /** Add/edit dialog props; no `opener` means create. */
 interface OpenerFormDialogProps extends DialogProps {
   readonly opener?: OpenerView
+  /** The platform the Host reported, needed for the bundle warning (R03.5). */
+  readonly platform: PlatformKind
 }
 
 /**
  * Render the add or edit form.
- * @param props - translation, the opener to edit (absent for create), and close.
+ * @param props - translation, the opener to edit (absent for create), the Host
+ * platform, and close.
  * @returns the portalled dialog.
  */
-export function OpenerFormDialog({ t, opener, onClose }: OpenerFormDialogProps): ReactNode {
+export function OpenerFormDialog({ t, opener, platform, onClose }: OpenerFormDialogProps): ReactNode {
   const editing = opener !== undefined
   const [values, setValues] = useState<OpenerFormValues>(() =>
     opener === undefined ? emptyOpenerForm() : openerFormValues(opener),
   )
   const [failure, setFailure] = useState<OpenerFailureCopy | undefined>(undefined)
   const [saving, setSaving] = useState(false)
+  // R03.5: a successful save whose launch form drops the template keeps the
+  // dialog open so the result is visible instead of closing silently.
+  const [argsIgnoredSaved, setArgsIgnoredSaved] = useState(false)
+  const locked = saving || argsIgnoredSaved
   const [preview, setPreview] = useState<OpenerIconSource>(() =>
     openerPreviewIconSource({ exe: values.exe, icon: values.icon }),
   )
@@ -84,12 +91,17 @@ export function OpenerFormDialog({ t, opener, onClose }: OpenerFormDialogProps):
   /** Save through the shared store; the dialog stays open with the reason on failure. */
   const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault()
-    if (saving) return
+    if (locked) return
     setSaving(true)
     setFailure(undefined)
     const input = openerInputOf(values)
     const result = opener === undefined ? await createOpener(input) : await updateOpener(opener.id, input)
     if (result.ok) {
+      if (result.argsIgnored === true) {
+        setArgsIgnoredSaved(true)
+        setSaving(false)
+        return
+      }
       onClose()
       return
     }
@@ -119,6 +131,11 @@ export function OpenerFormDialog({ t, opener, onClose }: OpenerFormDialogProps):
         <h2 className="dsh-openers-modal-title" id="dsh-openers-opener-form-title">
           {editing ? t('openers.form.editTitle') : t('openers.form.addTitle')}
         </h2>
+        {argsIgnoredSaved ? (
+          <p className="dsh-openers-notice" role="status">
+            {t('openers.form.argsIgnoredSaved')}
+          </p>
+        ) : null}
         <form
           className="dsh-openers-form"
           onSubmit={(event) => {
@@ -138,7 +155,7 @@ export function OpenerFormDialog({ t, opener, onClose }: OpenerFormDialogProps):
               className="dsh-openers-input"
               type="text"
               value={values.name}
-              disabled={saving}
+              disabled={locked}
               onChange={(event: ChangeEvent<HTMLInputElement>) => change({ name: event.target.value })}
             />
           </label>
@@ -150,7 +167,7 @@ export function OpenerFormDialog({ t, opener, onClose }: OpenerFormDialogProps):
               className="dsh-openers-input"
               type="text"
               value={values.exe}
-              disabled={saving}
+              disabled={locked}
               onChange={(event: ChangeEvent<HTMLInputElement>) => change({ exe: event.target.value })}
             />
             <span className="dsh-openers-hint">{t('openers.form.exeHint')}</span>
@@ -163,11 +180,11 @@ export function OpenerFormDialog({ t, opener, onClose }: OpenerFormDialogProps):
               className="dsh-openers-textarea"
               rows={4}
               value={values.argsText}
-              disabled={saving}
+              disabled={locked}
               onChange={(event: ChangeEvent<HTMLTextAreaElement>) => change({ argsText: event.target.value })}
             />
             <span className="dsh-openers-hint">{t('openers.form.argsHint')}</span>
-            {argsIgnoredForBundle(values) ? (
+            {argsIgnoredForBundle(values, platform) ? (
               <span className="dsh-openers-hint" role="status">
                 {t('openers.form.argsIgnoredBundle')}
               </span>
@@ -181,7 +198,7 @@ export function OpenerFormDialog({ t, opener, onClose }: OpenerFormDialogProps):
               className="dsh-openers-input"
               type="text"
               value={values.icon}
-              disabled={saving}
+              disabled={locked}
               onChange={(event: ChangeEvent<HTMLInputElement>) => change({ icon: event.target.value })}
             />
             <span className="dsh-openers-hint">{t('openers.form.iconHint')}</span>
@@ -199,7 +216,7 @@ export function OpenerFormDialog({ t, opener, onClose }: OpenerFormDialogProps):
             <input
               type="checkbox"
               checked={values.enabled}
-              disabled={saving}
+              disabled={locked}
               onChange={(event: ChangeEvent<HTMLInputElement>) => change({ enabled: event.target.checked })}
             />
             <span>{t('openers.form.enabled')}</span>
@@ -207,12 +224,20 @@ export function OpenerFormDialog({ t, opener, onClose }: OpenerFormDialogProps):
           {fieldError('enabled')}
 
           <div className="dsh-openers-modal-actions">
-            <button type="button" className="dsh-openers-action" disabled={saving} onClick={onClose}>
-              {t('openers.form.cancel')}
-            </button>
-            <button type="submit" className="dsh-openers-action dsh-openers-primary" disabled={saving}>
-              {saving ? t('openers.form.saving') : t('openers.form.save')}
-            </button>
+            {argsIgnoredSaved ? (
+              <button type="button" className="dsh-openers-action dsh-openers-primary" onClick={onClose}>
+                {t('openers.form.close')}
+              </button>
+            ) : (
+              <>
+                <button type="button" className="dsh-openers-action" disabled={saving} onClick={onClose}>
+                  {t('openers.form.cancel')}
+                </button>
+                <button type="submit" className="dsh-openers-action dsh-openers-primary" disabled={saving}>
+                  {saving ? t('openers.form.saving') : t('openers.form.save')}
+                </button>
+              </>
+            )}
           </div>
         </form>
       </div>

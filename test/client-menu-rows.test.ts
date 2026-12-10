@@ -23,6 +23,7 @@ function configView(openers: readonly OpenerView[], overrides: Partial<typeof DE
   return {
     revision: 1,
     configPath: 'C:\\home\\.dsh\\plugins\\dsh-openers\\settings.json',
+    platform: 'windows',
     entries: { ...DEFAULT_ENTRIES, ...overrides },
     openers,
   }

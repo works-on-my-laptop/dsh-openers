@@ -37,10 +37,11 @@ describe('default config document (R01.3)', () => {
     expect(defaultConfigDocument().version).toBe(1)
   })
 
-  it('builds the empty view from the config path and the defaults', () => {
-    expect(emptyConfigView('C:\\demo\\.dsh\\plugins\\dsh-openers\\settings.json')).toEqual({
+  it('builds the empty view from the config path, platform, and defaults', () => {
+    expect(emptyConfigView('C:\\demo\\.dsh\\plugins\\dsh-openers\\settings.json', 'windows')).toEqual({
       revision: 0,
       configPath: 'C:\\demo\\.dsh\\plugins\\dsh-openers\\settings.json',
+      platform: 'windows',
       entries: {
         headerButton: 'flat',
         heroButton: 'flat',
@@ -61,11 +62,12 @@ describe('config view availability (R01.11)', () => {
       entries: { ...DEFAULT_ENTRIES, headerButton: 'hidden' },
     }
 
-    const view = buildConfigView(document, 'C:\\cfg\\settings.json', (opener) => opener.id === 'vscode')
+    const view = buildConfigView(document, 'C:\\cfg\\settings.json', 'darwin', (opener) => opener.id === 'vscode')
 
     expect(view).toEqual({
       revision: 7,
       configPath: 'C:\\cfg\\settings.json',
+      platform: 'darwin',
       entries: { ...DEFAULT_ENTRIES, headerButton: 'hidden' },
       openers: [
         { ...VSCODE, available: true },

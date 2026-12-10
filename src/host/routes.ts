@@ -848,10 +848,12 @@ async function handleIcon(
  * Answer `GET /dsh-openers/icon-preview?exe=…&icon=…` for the add/edit form
  * (R01.12). Both parameters are interpreted like a saved opener: one matching
  * pair of quotes and surrounding whitespace are stripped, the exe must be an
- * absolute existing file, and a non-empty icon must be an absolute existing
- * file with an accepted icon extension (served image, `.ico`, or `.exe`), so
- * the route never reflects arbitrary file bytes. After validation the same
- * icon chain, security headers, and cache apply.
+ * absolute existing target this platform can launch, and a non-empty icon must
+ * be an absolute existing file with an accepted icon extension (served image,
+ * `.ico`, or `.exe`), so the route never reflects arbitrary file bytes. A
+ * `.exe` icon source on a non-Windows host counts as no icon, exactly as on the
+ * saved-opener route (R03.12), so the chain falls back to the program icon.
+ * After validation the same icon chain, security headers, and cache apply.
  * @param ctx - Host plugin context (trust fence).
  * @param deps - platform path checks.
  * @param resolveIcon - the configured icon chain.
@@ -881,14 +883,24 @@ async function handleIconPreview(
     sendError(res, 404, 'exe-not-absolute', 'the "exe" query parameter must be an absolute path')
     return
   }
-  if (!deps.platform.isFile(exe)) {
+  // R03.3: ask the platform whether it can launch the target, not whether it is
+  // a regular file. A macOS `.app` bundle is a directory and is launchable.
+  if (!deps.platform.exists(exe)) {
     sendError(res, 404, 'exe-not-found', `the "exe" query parameter names no existing file: ${exe}`)
+    return
+  }
+  if (!deps.platform.isLaunchable(exe)) {
+    sendError(res, 404, 'exe-not-launchable', `the "exe" query parameter names no launchable target: ${exe}`)
     return
   }
 
   const rawIcon = unquotePath(query.get('icon') ?? '')
   let icon: string | null = null
-  if (rawIcon !== '') {
+  // R03.12: a `.exe` icon source only means something on Windows. Elsewhere it
+  // is "no icon configured", exactly as on the saved-opener route, so the
+  // chain still falls through to the program icon.
+  const ignoresExeIcon = deps.platform.kind !== 'windows' && isExeIconPath(rawIcon)
+  if (rawIcon !== '' && !ignoresExeIcon) {
     if (!deps.platform.isAbsolute(rawIcon)) {
       sendError(res, 404, 'icon-not-absolute', 'the "icon" query parameter must be an absolute path')
       return

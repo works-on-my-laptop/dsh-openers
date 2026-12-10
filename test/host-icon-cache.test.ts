@@ -2,10 +2,10 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { createIconCache, type ExeFileStat, type IconCacheFileSystem, iconCacheFileName } from '../src/host/icon-cache'
+import { createIconCache, type IconCacheFileSystem, iconCacheFileName, type ProgramStat } from '../src/host/icon-cache'
 
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01, 0x02, 0x03])
-const STAT: ExeFileStat = { mtimeMs: 1_700_000_000_000, size: 4096 }
+const STAT: ProgramStat = { mtimeMs: 1_700_000_000_000, size: 4096 }
 
 const temporaryDirectories: string[] = []
 
@@ -37,23 +37,23 @@ describe('exe icon cache (R01.12)', () => {
 
     expect(existsSync(directory)).toBe(true)
     expect(cachedFiles(directory)).toHaveLength(1)
-    const bytes = cache.read('C:\\apps\\Code.exe', STAT)
-    expect(bytes === null ? null : [...bytes]).toEqual([...PNG_BYTES])
+    const image = cache.readImage('C:\\apps\\Code.exe', STAT)
+    expect(image === null ? null : [...image.bytes]).toEqual([...PNG_BYTES])
   })
 
-  it('keys an entry by the exe path and its modification time and size', () => {
+  it('keys an entry by the target path and its modification time and size', () => {
     const directory = temporaryDirectory()
     const cache = createIconCache({ directory })
     cache.write('C:\\apps\\Code.exe', STAT, PNG_BYTES)
 
-    const replacedTime = cache.read('C:\\apps\\Code.exe', { ...STAT, mtimeMs: STAT.mtimeMs + 1 })
-    const replacedSize = cache.read('C:\\apps\\Code.exe', { ...STAT, size: STAT.size + 1 })
-    const otherExe = cache.read('C:\\apps\\Other.exe', STAT)
+    const replacedTime = cache.readImage('C:\\apps\\Code.exe', { ...STAT, mtimeMs: STAT.mtimeMs + 1 })
+    const replacedSize = cache.readImage('C:\\apps\\Code.exe', { ...STAT, size: STAT.size + 1 })
+    const otherTarget = cache.readImage('C:\\apps\\Other.exe', STAT)
 
     expect(replacedTime).toBeNull()
     expect(replacedSize).toBeNull()
-    expect(otherExe).toBeNull()
-    expect(cache.read('C:\\apps\\Code.exe', STAT)).not.toBeNull()
+    expect(otherTarget).toBeNull()
+    expect(cache.readImage('C:\\apps\\Code.exe', STAT)).not.toBeNull()
   })
 
   it('treats a corrupt cache entry as a miss', () => {
@@ -64,7 +64,7 @@ describe('exe icon cache (R01.12)', () => {
     if (fileName === undefined) throw new Error('expected one cache file')
     writeFileSync(join(directory, fileName), new Uint8Array([0x00, 0x01, 0x02, 0x03]))
 
-    expect(cache.read('C:\\apps\\Code.exe', STAT)).toBeNull()
+    expect(cache.readImage('C:\\apps\\Code.exe', STAT)).toBeNull()
   })
 
   it('treats an unreadable cache entry as a miss instead of throwing', () => {
@@ -78,7 +78,7 @@ describe('exe icon cache (R01.12)', () => {
       },
     })
 
-    expect(cache.read('C:\\apps\\Code.exe', STAT)).toBeNull()
+    expect(cache.readImage('C:\\apps\\Code.exe', STAT)).toBeNull()
   })
 
   it('writes through a temporary file and renames it into place', () => {
@@ -182,7 +182,6 @@ describe('exe icon cache (R01.12)', () => {
     const cache = createIconCache({ directory })
 
     expect(cache.readImage('C:\\apps\\Code.exe', STAT)).toBeNull()
-    expect(cache.read('C:\\apps\\Code.exe', STAT)).toBeNull()
   })
 
   it('rejects an entry whose PNG label does not match its bytes', () => {

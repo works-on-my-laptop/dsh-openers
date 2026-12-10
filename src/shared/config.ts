@@ -30,6 +30,15 @@ export const DEFAULT_ENTRIES: Entries = Object.freeze({
 /** The only config document version this plugin writes and reads (R01.2). */
 export const CONFIG_VERSION = 1
 
+/**
+ * The platform kinds the Host can report (R03.1). `unsupported` still answers
+ * path checks, so the Client can name the platform it is talking to.
+ */
+export const PLATFORM_KINDS = ['windows', 'darwin', 'linux', 'unsupported'] as const
+
+/** One platform kind the Host can report. */
+export type PlatformKind = (typeof PLATFORM_KINDS)[number]
+
 /** One configured opener, in config order (R01.2). */
 export interface Opener {
   id: string
@@ -60,6 +69,8 @@ export interface OpenerView extends Opener {
 export interface ConfigView {
   revision: number
   configPath: string
+  /** Which platform implementation answered (R03.1); the Client needs it for platform-shaped hints. */
+  platform: PlatformKind
   entries: Entries
   openers: readonly OpenerView[]
 }
@@ -83,17 +94,20 @@ export function defaultConfigDocument(): ConfigDocument {
  * launchability independently (R01.11, R03.14).
  * @param document - the validated config document.
  * @param configPath - absolute path the document was read from.
+ * @param platform - the platform implementation that is answering (R03.1).
  * @param isAvailable - whether one opener's target can be launched on this host.
  * @returns the config view.
  */
 export function buildConfigView(
   document: ConfigDocument,
   configPath: string,
+  platform: PlatformKind,
   isAvailable: (opener: Opener) => boolean,
 ): ConfigView {
   return {
     revision: document.revision,
     configPath,
+    platform,
     entries: document.entries,
     openers: document.openers.map((opener) => ({ ...opener, available: isAvailable(opener) })),
   }
@@ -103,8 +117,9 @@ export function buildConfigView(
  * The empty, default view for a config file that does not exist yet
  * (R01.1, R01.3, R01.23).
  * @param configPath - absolute path the Host would read.
+ * @param platform - the platform implementation that is answering (R03.1).
  * @returns the default config view.
  */
-export function emptyConfigView(configPath: string): ConfigView {
-  return buildConfigView(defaultConfigDocument(), configPath, () => false)
+export function emptyConfigView(configPath: string, platform: PlatformKind): ConfigView {
+  return buildConfigView(defaultConfigDocument(), configPath, platform, () => false)
 }

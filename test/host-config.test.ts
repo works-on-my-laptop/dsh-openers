@@ -92,6 +92,7 @@ describe('GET /dsh-openers/config', () => {
     expect(JSON.parse(body())).toEqual({
       revision: 0,
       configPath: join(home, 'plugins', 'dsh-openers', 'settings.json'),
+      platform: 'windows',
       entries: ENTRIES,
       openers: [],
     })

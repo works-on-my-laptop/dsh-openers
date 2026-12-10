@@ -55,7 +55,17 @@ export interface OpenerMutationFailure {
 }
 
 /** The outcome of one opener create, edit, or delete. */
-export type OpenerMutationResult = { readonly ok: true } | { readonly ok: false; readonly error: OpenerMutationFailure }
+export type OpenerMutationResult =
+  | {
+      readonly ok: true
+      /**
+       * Set when the Host saved an opener whose launch form ignores its
+       * argument template (R03.5). The form shows this instead of closing
+       * silently; a delete never carries it.
+       */
+      readonly argsIgnored?: boolean
+    }
+  | { readonly ok: false; readonly error: OpenerMutationFailure }
 
 /** The shared snapshot every consumer renders from. */
 export interface ConfigStoreState {
@@ -336,15 +346,18 @@ function mutateOpeners(request: (revision: number) => Promise<unknown>): Promise
     if (inFlightMutation === task) inFlightMutation = undefined
   }
   const task = (async (): Promise<OpenerMutationResult> => {
+    let answer: unknown
     try {
-      await request(view.revision)
+      answer = await request(view.revision)
     } catch (error) {
       if (requestedAt === generation) setState({ ...state, saving: false })
       return { ok: false, error: mutationFailure(error) }
     }
     if (requestedAt !== generation) return { ok: true }
     await refreshAfterMutation()
-    return { ok: true }
+    // R03.5: the Host marks a saved opener whose launch form drops the argument
+    // template. The form must read it before closing, or the warning is lost.
+    return argsIgnoredOf(answer) ? { ok: true, argsIgnored: true } : { ok: true }
   })()
   inFlightMutation = task
   void task.then(clearMutation, clearMutation)
@@ -360,6 +373,18 @@ function mutateOpeners(request: (revision: number) => Promise<unknown>): Promise
 async function refreshAfterMutation(): Promise<void> {
   if (inFlightLoad !== undefined) await inFlightLoad
   await loadConfig()
+}
+
+/**
+ * Read the Host's `argsIgnored` marker from one successful opener write
+ * (R03.5). A delete answer carries no such field, so only an explicit `true`
+ * counts.
+ * @param answer - the decoded successful response body.
+ * @returns whether the Host said the argument template is ignored.
+ */
+function argsIgnoredOf(answer: unknown): boolean {
+  if (typeof answer !== 'object' || answer === null) return false
+  return (answer as { argsIgnored?: unknown }).argsIgnored === true
 }
 
 /**

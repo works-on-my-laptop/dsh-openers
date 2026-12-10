@@ -96,6 +96,7 @@ describe('client API', () => {
     const view = {
       revision: 0,
       configPath: 'C:\\demo\\.dsh\\plugins\\dsh-openers\\settings.json',
+      platform: 'windows',
       entries: { headerButton: 'flat', heroButton: 'flat', sessionHeader: 'menu', workspaceRow: 'menu' },
       openers: [],
     }
@@ -115,6 +116,7 @@ describe('client API', () => {
     const view = {
       revision: 4,
       configPath: 'C:\\demo\\.dsh\\plugins\\dsh-openers\\settings.json',
+      platform: 'windows',
       entries: { ...ENTRIES, headerButton: 'menu' },
       openers: [],
     }
@@ -156,6 +158,7 @@ describe('client API', () => {
     const view = {
       revision: 4,
       configPath: 'C:\\demo\\.dsh\\plugins\\dsh-openers\\settings.json',
+      platform: 'windows',
       entries: ENTRIES,
       openers: [],
     }
@@ -179,6 +182,7 @@ describe('client API', () => {
     const view = {
       revision: 4,
       configPath: 'C:\\demo\\.dsh\\plugins\\dsh-openers\\settings.json',
+      platform: 'windows',
       entries: ENTRIES,
       openers: [],
     }

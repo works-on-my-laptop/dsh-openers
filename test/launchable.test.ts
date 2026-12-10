@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import en from '../locale/en.json'
 import zh from '../locale/zh.json'
+import { argsIgnoredForBundle } from '../src/client/opener-form'
 import { mount } from '../src/host'
 import {
   createDarwinPlatform,
@@ -146,6 +147,16 @@ describe('opener validation uses platform launchability (R03.3)', () => {
       expect.objectContaining({ id: 'windows', available: false }),
     ])
   })
+
+  it('reports the Host platform kind in the config view (R03.1)', async () => {
+    const { platform } = createFakePlatform({ kind: 'darwin', pathSemantics: 'posix' })
+    const { routes } = mountWith(platform)
+
+    const { response, body } = await request(routeAt(routes, CONFIG_ROUTE), { method: 'GET' })
+
+    expect(response.statusCode).toBe(200)
+    expect(JSON.parse(body())).toMatchObject({ platform: 'darwin' })
+  })
 })
 
 /** Send one opener edit to the real PUT route. */
@@ -248,6 +259,42 @@ describe('macOS bundle argument warning (R03.5)', () => {
 
     expect(response.statusCode).toBe(201)
     expect(JSON.parse(body())).not.toHaveProperty('argsIgnored')
+  })
+
+  it('reaches the same conclusion as the Client form warning for every saved target (R03.5)', async () => {
+    const WINDOWS_APP_FILE = 'C:\\apps\\Editor.app'
+    const windowsAppFile = createFakePlatform({ files: [WINDOWS_APP_FILE] })
+    const bundle = (kind: 'darwin' | 'linux') =>
+      createFakePlatform({
+        kind,
+        pathSemantics: 'posix',
+        directories: [APPLICATION],
+        launchable: [APPLICATION],
+      })
+    const darwinExecutable = createFakePlatform({ kind: 'darwin', pathSemantics: 'posix', files: [EXECUTABLE] })
+
+    const cases = [
+      { platform: bundle('darwin').platform, exe: APPLICATION, args: ['{path}'], expected: true },
+      { platform: bundle('darwin').platform, exe: APPLICATION, args: [], expected: false },
+      { platform: darwinExecutable.platform, exe: EXECUTABLE, args: ['{path}'], expected: false },
+      { platform: bundle('linux').platform, exe: APPLICATION, args: ['{path}'], expected: false },
+      { platform: windowsAppFile.platform, exe: WINDOWS_APP_FILE, args: ['{path}'], expected: false },
+    ]
+
+    for (const target of cases) {
+      const { routes } = mountWith(target.platform)
+      const { response, body } = await postOpener(routes, { exe: target.exe, args: target.args })
+
+      expect(response.statusCode, target.exe).toBe(201)
+      const hostIgnored = (JSON.parse(body()) as { argsIgnored?: boolean }).argsIgnored === true
+      const clientIgnored = argsIgnoredForBundle(
+        { exe: target.exe, argsText: target.args.join('\n') },
+        target.platform.kind,
+      )
+      expect(hostIgnored, `Host marker for ${target.exe}`).toBe(target.expected)
+      expect(clientIgnored, `Client warning for ${target.exe}`).toBe(target.expected)
+      expect(clientIgnored, `agreement for ${target.exe}`).toBe(hostIgnored)
+    }
   })
 })
 

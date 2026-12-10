@@ -45,6 +45,7 @@ function readyView(): ConfigView {
   return {
     revision: 2,
     configPath: CONFIG_PATH,
+    platform: 'windows',
     entries: { headerButton: 'flat', heroButton: 'flat', sessionHeader: 'flat', workspaceRow: 'menu' },
     openers: [
       {

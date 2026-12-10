@@ -19,6 +19,7 @@
  */
 import { readdirSync, readFileSync } from 'node:fs'
 import { posix } from 'node:path'
+import { readDesktopEntryValue } from './desktop-entry'
 import type { ProgramIcon } from './types'
 
 /** The XDG data directories searched when `XDG_DATA_DIRS` is unset or empty. */
@@ -39,20 +40,8 @@ const ICON_MEDIA_TYPES: Readonly<Record<IconExtension, string>> = {
   svg: 'image/svg+xml',
 }
 
-/** The one group the `Icon=` key lives in; action groups carry their own keys. */
-const DESKTOP_ENTRY_GROUP = 'Desktop Entry'
-
 /** The key that names the entry's icon. */
 const ICON_KEY = 'Icon'
-
-/** The general string escapes of the desktop entry format, applied before use. */
-const VALUE_ESCAPES: Readonly<Record<string, string>> = {
-  s: ' ',
-  n: '\n',
-  t: '\t',
-  r: '\r',
-  '\\': '\\',
-}
 
 /** The eight-byte PNG file signature. */
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const
@@ -90,38 +79,13 @@ interface IconCandidate {
 }
 
 /**
- * Apply the format's general string escapes to one value.
- * @param value - raw value after `=`, already trimmed.
- * @returns the unescaped value; an unknown escape keeps its backslash.
- */
-function unescapeValue(value: string): string {
-  return value.replace(/\\(.)/gu, (match, escaped: string) => VALUE_ESCAPES[escaped] ?? match)
-}
-
-/**
  * Read `Icon=` from the `[Desktop Entry]` group only, the first occurrence
  * winning. An entry with no usable key, or an empty value, has no icon.
  * @param content - whole `.desktop` file contents.
  * @returns the unescaped icon path or name, or null when there is none.
  */
 export function readDesktopIconName(content: string): string | null {
-  let group = ''
-  for (const rawLine of content.split(/\r?\n/u)) {
-    const line = rawLine.trim()
-    if (line === '' || line.startsWith('#')) continue
-    if (line.startsWith('[')) {
-      const close = line.indexOf(']')
-      group = close > 0 ? line.slice(1, close).trim() : ''
-      continue
-    }
-    if (group !== DESKTOP_ENTRY_GROUP) continue
-    const separator = line.indexOf('=')
-    if (separator <= 0) continue
-    if (line.slice(0, separator).trim() !== ICON_KEY) continue
-    const value = unescapeValue(line.slice(separator + 1).trim())
-    return value === '' ? null : value
-  }
-  return null
+  return readDesktopEntryValue(content, ICON_KEY)
 }
 
 /**

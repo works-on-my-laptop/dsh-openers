@@ -136,8 +136,8 @@ export interface ConfigFileSystem {
 export interface ConfigRepositoryOptions {
   /** Absolute path of `settings.json`. */
   readonly configPath: string
-  /** Platform used to mark openers launchable on this host (R03.14). */
-  readonly platform: Pick<Platform, 'isLaunchable'>
+  /** Platform used to mark openers launchable on this host and to name the Host platform (R03.1, R03.14). */
+  readonly platform: Pick<Platform, 'isLaunchable' | 'kind'>
   /** Filesystem seam; defaults to `node:fs`. */
   readonly fileSystem?: Partial<ConfigFileSystem>
 }
@@ -351,7 +351,9 @@ export function createConfigRepository(options: ConfigRepositoryOptions): Config
     }
     return {
       ok: true,
-      view: buildConfigView(document, options.configPath, (opener) => options.platform.isLaunchable(opener.exe)),
+      view: buildConfigView(document, options.configPath, options.platform.kind, (opener) =>
+        options.platform.isLaunchable(opener.exe),
+      ),
       value,
     }
   }
@@ -396,7 +398,7 @@ export function createConfigRepository(options: ConfigRepositoryOptions): Config
       if (!result.ok) return result
       return {
         ok: true,
-        view: buildConfigView(result.document, options.configPath, (opener) =>
+        view: buildConfigView(result.document, options.configPath, options.platform.kind, (opener) =>
           options.platform.isLaunchable(opener.exe),
         ),
       }

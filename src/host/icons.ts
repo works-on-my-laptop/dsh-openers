@@ -19,7 +19,7 @@
 import { readFileSync, statSync } from 'node:fs'
 import { extname } from 'node:path'
 import type { Opener } from '../shared/config'
-import type { ExeFileStat, IconCache } from './icon-cache'
+import type { IconCache, ProgramStat } from './icon-cache'
 import type { ProgramIcon } from './platform/types'
 import { isPngBytes } from './png'
 
@@ -110,7 +110,7 @@ export function iconMediaType(path: string): string | undefined {
  * @param path - absolute launchable path.
  * @returns its modification time and size, or null when nothing readable is there.
  */
-export function statExeFile(path: string): ExeFileStat | null {
+export function statProgramTarget(path: string): ProgramStat | null {
   try {
     const stat = statSync(path)
     if (!stat.isFile() && !stat.isDirectory()) return null
@@ -140,8 +140,8 @@ export interface IconResolverOptions {
   readonly iconCache: IconCache
   /** Platform extractor; a rejection is treated as "no program icon" (R01.20). */
   readonly extractProgramIcon: (launchable: string) => Promise<ProgramIcon | null>
-  /** Executable file information; defaults to `statSync`. */
-  readonly readExeStat?: (exe: string) => ExeFileStat | null
+  /** Launchable-target information; defaults to `statSync`. */
+  readonly readProgramStat?: (target: string) => ProgramStat | null
 }
 
 /** Resolve one opener's icon through the fixed chain. */
@@ -182,7 +182,7 @@ async function resolveCustomIcon(
  */
 export function createIconResolver(options: IconResolverOptions): IconResolver {
   const fileSystem = options.fileSystem ?? nodeIconFileSystem
-  const readExeStat = options.readExeStat ?? statExeFile
+  const readProgramStat = options.readProgramStat ?? statProgramTarget
 
   /**
    * Resolve the program icon for one executable version, extracting only on a
@@ -192,7 +192,7 @@ export function createIconResolver(options: IconResolverOptions): IconResolver {
    * yields no icon.
    */
   async function resolveProgramIcon(launchable: string): Promise<ProgramIcon | null> {
-    const stat = readExeStat(launchable)
+    const stat = readProgramStat(launchable)
     if (stat === null) return null
     const cached = options.iconCache.readImage(launchable, stat)
     if (cached !== null) return cached

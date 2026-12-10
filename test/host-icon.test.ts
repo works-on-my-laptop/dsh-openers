@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ICON_PREVIEW_ROUTE, ICON_ROUTE, mount } from '../src/host'
-import type { ProgramIcon } from '../src/host/platform'
+import type { Platform, ProgramIcon } from '../src/host/platform'
 import type { ConfigDocument, Entries, Opener } from '../src/shared/config'
 import { createFakePlatform, createHostContext, request, routeAt } from './support/host'
 
@@ -512,13 +512,17 @@ describe('GET /dsh-openers/icon-preview (R01.12)', () => {
    */
   function previewHost<T extends Record<string, string>>(
     prepare: (directory: string) => T,
-    options: { extractProgramIcon?: (launchable: string) => Promise<ProgramIcon | null> } = {},
+    options: {
+      kind?: Platform['kind']
+      extractProgramIcon?: (launchable: string) => Promise<ProgramIcon | null>
+    } = {},
   ) {
     const directory = temporaryDirectory()
     const paths = prepare(directory)
     const configPath = join(directory, 'settings.json')
     const { platform, iconExtractions } = createFakePlatform({
       files: Object.values(paths),
+      ...(options.kind === undefined ? {} : { kind: options.kind }),
       ...(options.extractProgramIcon === undefined ? {} : { extractProgramIcon: options.extractProgramIcon }),
     })
     const host = createHostContext()
@@ -588,6 +592,75 @@ describe('GET /dsh-openers/icon-preview (R01.12)', () => {
     expect(response.headers['content-type']).toBe('image/png')
     expect([...bytes()]).toEqual([...EXE_PNG_BYTES])
     expect(iconExtractions).toEqual([paths.icon])
+  })
+
+  it.each(['darwin', 'linux'] as const)(
+    'treats a .exe icon source as unconfigured on %s and previews the program icon (R03.12)',
+    async (kind) => {
+      const { host, paths, iconExtractions } = previewHost(
+        (directory) => {
+          const exe = join(directory, 'Editor.exe')
+          const icon = join(directory, 'tool.exe')
+          writeFileSync(exe, 'exe')
+          writeFileSync(icon, 'tool')
+          return { exe, icon }
+        },
+        { kind, extractProgramIcon: async () => EXE_PNG_ICON },
+      )
+
+      const { response, bytes } = await request(routeAt(host.routes, ICON_PREVIEW_ROUTE), {
+        method: 'GET',
+        url: previewUrl(paths.exe, paths.icon),
+      })
+
+      expect(response.statusCode).toBe(200)
+      expect(response.headers['content-type']).toBe('image/png')
+      expect([...bytes()]).toEqual([...EXE_PNG_BYTES])
+      // The `.exe` path itself is never extracted; the opener's program icon is.
+      expect(iconExtractions).toEqual([paths.exe])
+    },
+  )
+
+  it('previews a macOS .app bundle that is a directory (R03.9)', async () => {
+    const directory = temporaryDirectory()
+    const bundle = join(directory, 'Editor.app')
+    mkdirSync(bundle)
+    const configPath = join(directory, 'settings.json')
+    const { platform } = createFakePlatform({
+      kind: 'darwin',
+      directories: [bundle],
+      launchable: [bundle],
+      extractProgramIcon: async () => EXE_PNG_ICON,
+    })
+    const host = createHostContext()
+    mount(host.ctx, { configPath, platform, iconCacheDirectory: join(directory, 'icons') })
+
+    const { response, bytes } = await request(routeAt(host.routes, ICON_PREVIEW_ROUTE), {
+      method: 'GET',
+      url: previewUrl(bundle),
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.headers['content-type']).toBe('image/png')
+    expect([...bytes()]).toEqual([...EXE_PNG_BYTES])
+  })
+
+  it('answers 404 exe-not-launchable for an existing target this platform cannot launch', async () => {
+    const directory = temporaryDirectory()
+    const exe = join(directory, 'Editor.exe')
+    writeFileSync(exe, 'exe')
+    const configPath = join(directory, 'settings.json')
+    const { platform } = createFakePlatform({ files: [exe], notLaunchable: [exe] })
+    const host = createHostContext()
+    mount(host.ctx, { configPath, platform, iconCacheDirectory: join(directory, 'icons') })
+
+    const { response, body } = await request(routeAt(host.routes, ICON_PREVIEW_ROUTE), {
+      method: 'GET',
+      url: previewUrl(exe),
+    })
+
+    expect(response.statusCode).toBe(404)
+    expect(JSON.parse(body())).toMatchObject({ code: 'exe-not-launchable' })
   })
 
   it('previews a path pasted with surrounding quotes', async () => {

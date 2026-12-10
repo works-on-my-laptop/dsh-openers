@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { createIconCache, type ExeFileStat, type IconCache } from '../src/host/icon-cache'
+import { createIconCache, type IconCache, type ProgramStat } from '../src/host/icon-cache'
 import { createIconResolver, type IconFileSystem, type IconResolverOptions, iconMediaType } from '../src/host/icons'
 import type { ProgramIcon } from '../src/host/platform'
 import { ICON_EXTENSIONS } from '../src/shared/opener-fields'
@@ -14,7 +14,7 @@ const EXE_PNG_ICON: ProgramIcon = { bytes: EXE_PNG_BYTES, mediaType: 'image/png'
 const EXE_SVG_BYTES = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h1"/></svg>')
 const EXE_SVG_ICON: ProgramIcon = { bytes: EXE_SVG_BYTES, mediaType: 'image/svg+xml' }
 const EXE = 'C:\\apps\\Editor.exe'
-const STAT: ExeFileStat = { mtimeMs: 1_700_000_000_000, size: 1024 }
+const STAT: ProgramStat = { mtimeMs: 1_700_000_000_000, size: 1024 }
 
 const temporaryDirectories: string[] = []
 
@@ -34,8 +34,8 @@ afterEach(() => {
 interface HarnessOptions {
   /** Custom icon files the fake reader can serve, keyed by path. */
   readonly files?: Readonly<Record<string, Uint8Array>>
-  /** The exe version the fake stat reports; null means the exe is gone. */
-  readonly stat?: ExeFileStat | null
+  /** The target version the fake stat reports; null means the target is gone. */
+  readonly stat?: ProgramStat | null
   /** The extractor's answer; null means extraction failed. */
   readonly extracted?: ProgramIcon | null
   /** Per-path extractor override; takes precedence over `extracted` and `extractFails`. */
@@ -61,7 +61,7 @@ function harness(options: HarnessOptions = {}) {
   const resolverOptions: IconResolverOptions = {
     iconCache: cache,
     fileSystem,
-    readExeStat: () => (options.stat === undefined ? STAT : options.stat),
+    readProgramStat: () => (options.stat === undefined ? STAT : options.stat),
     extractProgramIcon: async (exe) => {
       extractions.push(exe)
       if (options.extract !== undefined) return options.extract(exe)
@@ -260,7 +260,7 @@ describe('icon chain (R01.12)', () => {
     const extractions: string[] = []
     const resolve = createIconResolver({
       iconCache: cache,
-      readExeStat: () => stat,
+      readProgramStat: () => stat,
       extractProgramIcon: async (exe) => {
         extractions.push(exe)
         return EXE_PNG_ICON
@@ -278,7 +278,6 @@ describe('icon chain (R01.12)', () => {
 
   it('still serves extracted bytes when the cache cannot store them', async () => {
     const failingCache: IconCache = {
-      read: () => null,
       readImage: () => null,
       write: () => {
         throw new Error('disk full')

@@ -1,14 +1,14 @@
 /**
  * The program icon cache (R01.12, R03.11, ADR-0005). Extracted icons live under
  * `$DSH_HOME/cache/dsh-openers/icons/`, and one entry is keyed by the launchable
- * path plus the file's modification time and size, so replacing an executable
- * makes its old entry unreachable without any explicit invalidation.
+ * path plus its modification time and size, so replacing a program target makes
+ * its old entry unreachable without any explicit invalidation.
  *
  * Each entry records the media type the extractor answered alongside the bytes:
  * a versioned magic line, the media type, a newline, then the exact image bytes.
  * A legacy entry that holds bare PNG bytes (written before media types were
  * recorded) is still served as `image/png`; an unmarked entry that is not PNG is
- * a miss, so XML or other bytes can never be sent as PNG. One executable
+ * a miss, so XML or other bytes can never be sent as PNG. One program-target
  * version keeps at most one entry, so a later extraction that answers a
  * different media type replaces the earlier answer rather than cross-hitting it.
  *
@@ -23,8 +23,8 @@ import { basename, join } from 'node:path'
 import type { ProgramIcon } from './platform/types'
 import { isPngBytes } from './png'
 
-/** The filesystem facts that identify one version of an executable. */
-export interface ExeFileStat {
+/** The filesystem facts that identify one version of a launchable target. */
+export interface ProgramStat {
   /** Last modification time in milliseconds. */
   readonly mtimeMs: number
   /** File size in bytes. */
@@ -34,29 +34,22 @@ export interface ExeFileStat {
 /** The cache face the icon chain reads and writes through. */
 export interface IconCache {
   /**
-   * Read one cached icon's raw bytes.
-   * @param exe - absolute launchable path.
-   * @param stat - the target's current modification time and size.
-   * @returns the cached image bytes, or null when there is no usable entry.
-   */
-  read(exe: string, stat: ExeFileStat): Uint8Array | null
-  /**
    * Read one cached icon together with the media type it was stored under
-   * (R03.11). Prefer this over `read`; serving bytes needs their media type.
-   * @param exe - absolute launchable path.
+   * (R03.11).
+   * @param target - absolute launchable path.
    * @param stat - the target's current modification time and size.
    * @returns the cached image, or null when there is no usable entry.
    */
-  readImage(exe: string, stat: ExeFileStat): ProgramIcon | null
+  readImage(target: string, stat: ProgramStat): ProgramIcon | null
   /**
    * Store one extracted icon; failures are swallowed because caching is optional.
-   * @param exe - absolute launchable path.
+   * @param target - absolute launchable path.
    * @param stat - the target's modification time and size at extraction.
    * @param bytes - image bytes produced by the extractor.
    * @param mediaType - media type the extractor answered for those bytes;
    * defaults to PNG for callers that only have PNG bytes.
    */
-  write(exe: string, stat: ExeFileStat, bytes: Uint8Array, mediaType?: string): void
+  write(target: string, stat: ProgramStat, bytes: Uint8Array, mediaType?: string): void
 }
 
 /**
@@ -112,15 +105,15 @@ const NEWLINE = 0x0a
 let temporarySequence = 0
 
 /**
- * The file name one executable version is cached under: a SHA-256 over the exe
- * path, its modification time, and its size. The `.png` suffix is historical —
- * an entry records its actual media type inside the file.
- * @param exe - absolute executable path.
- * @param stat - the executable's modification time and size.
+ * The file name one launchable-target version is cached under: a SHA-256 over
+ * the target path, its modification time, and its size. The `.png` suffix is
+ * historical — an entry records its actual media type inside the file.
+ * @param target - absolute launchable path.
+ * @param stat - the target's modification time and size.
  * @returns the stable cache file name.
  */
-export function iconCacheFileName(exe: string, stat: ExeFileStat): string {
-  const key = createHash('sha256').update(`${exe}\u0000${stat.mtimeMs}\u0000${stat.size}`).digest('hex')
+export function iconCacheFileName(target: string, stat: ProgramStat): string {
+  const key = createHash('sha256').update(`${target}\u0000${stat.mtimeMs}\u0000${stat.size}`).digest('hex')
   return `${key}.png`
 }
 
@@ -178,33 +171,33 @@ export function createIconCache(options: IconCacheOptions): IconCache {
 
   /**
    * Resolve one version's absolute cache path.
-   * @param exe - absolute executable path.
-   * @param stat - the executable's modification time and size.
+   * @param target - absolute launchable path.
+   * @param stat - the target's modification time and size.
    * @returns the path of its cache entry.
    */
-  const cachePath = (exe: string, stat: ExeFileStat): string => join(options.directory, iconCacheFileName(exe, stat))
+  const cachePath = (target: string, stat: ProgramStat): string =>
+    join(options.directory, iconCacheFileName(target, stat))
 
   /**
    * Read and decode one version's entry.
-   * @param exe - absolute launchable path.
+   * @param target - absolute launchable path.
    * @param stat - the target's modification time and size.
    * @returns the stored image, or null when there is no usable entry.
    */
-  const readImage = (exe: string, stat: ExeFileStat): ProgramIcon | null => {
+  const readImage = (target: string, stat: ProgramStat): ProgramIcon | null => {
     try {
-      return decodeEntry(fileSystem.readFile(cachePath(exe, stat)))
+      return decodeEntry(fileSystem.readFile(cachePath(target, stat)))
     } catch {
       return null
     }
   }
 
   return {
-    read: (exe, stat) => readImage(exe, stat)?.bytes ?? null,
     readImage,
-    write(exe, stat, bytes, mediaType = 'image/png') {
+    write(target, stat, bytes, mediaType = 'image/png') {
       if (!MEDIA_TYPE_PATTERN.test(mediaType)) return
       const entry = encodeEntry(bytes, mediaType)
-      const final = cachePath(exe, stat)
+      const final = cachePath(target, stat)
       temporarySequence += 1
       const temporary = join(options.directory, `.${basename(final)}.${process.pid}.${temporarySequence}.tmp`)
       try {

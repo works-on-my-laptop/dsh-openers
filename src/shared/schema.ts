@@ -4,7 +4,7 @@
  * zod never enters the browser bundle.
  */
 import { z } from 'zod'
-import { CONFIG_VERSION, DISPLAY_MODES } from './config'
+import { CONFIG_VERSION, DISPLAY_MODES, PLATFORM_KINDS } from './config'
 
 /** One entry point's display mode. */
 export const DisplayModeSchema = z.enum(DISPLAY_MODES)
@@ -94,6 +94,7 @@ export const OpenerViewSchema = OpenerSchema.extend({
 export const ConfigViewSchema = z.object({
   revision: z.number().int().nonnegative(),
   configPath: z.string().min(1),
+  platform: z.enum(PLATFORM_KINDS),
   entries: EntriesSchema,
   openers: z.array(OpenerViewSchema),
 })

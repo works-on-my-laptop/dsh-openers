@@ -14,42 +14,16 @@
  */
 import { readFileSync } from 'node:fs'
 import { posix } from 'node:path'
+import { readDesktopEntryValue } from './desktop-entry'
 
 /** The suffix that marks a freedesktop desktop entry (R03.7). */
 export const DESKTOP_ENTRY_SUFFIX = '.desktop'
-
-/** The one group the launch keys live in; action groups carry their own `Exec=`. */
-const DESKTOP_ENTRY_GROUP = 'Desktop Entry'
 
 /** The preferred key: an executable path that doubles as an installed check. */
 const TRY_EXEC_KEY = 'TryExec'
 
 /** The fallback key: a full command line whose first token names the executable. */
 const EXEC_KEY = 'Exec'
-
-/** The general string escapes of the desktop entry format, applied before tokenizing. */
-const VALUE_ESCAPES: Readonly<Record<string, string>> = {
-  s: ' ',
-  n: '\n',
-  t: '\t',
-  r: '\r',
-  '\\': '\\',
-}
-
-/** The raw launch keys one desktop entry carries. */
-interface LaunchKeys {
-  readonly tryExec?: string
-  readonly exec?: string
-}
-
-/**
- * Apply the format's general string escapes to one value.
- * @param value - raw value after `=`, already trimmed.
- * @returns the unescaped value; an unknown escape keeps its backslash.
- */
-function unescapeValue(value: string): string {
-  return value.replace(/\\(.)/gu, (match, escaped: string) => VALUE_ESCAPES[escaped] ?? match)
-}
 
 /**
  * Read the first command token and drop one pair of quotes around it.
@@ -71,40 +45,6 @@ function firstToken(value: string): string | null {
 }
 
 /**
- * Read `TryExec` and `Exec` from the `[Desktop Entry]` group only, the first
- * occurrence of each key winning. Everything in another group is ignored, so an
- * action's `Exec=` can never be mistaken for the application's.
- * @param content - whole desktop file contents.
- * @returns the raw key values, already unescaped.
- */
-function readLaunchKeys(content: string): LaunchKeys {
-  let group = ''
-  let tryExec: string | undefined
-  let exec: string | undefined
-  for (const rawLine of content.split(/\r?\n/u)) {
-    const line = rawLine.trim()
-    if (line === '' || line.startsWith('#')) continue
-    if (line.startsWith('[')) {
-      const close = line.indexOf(']')
-      group = close > 0 ? line.slice(1, close).trim() : ''
-      continue
-    }
-    if (group !== DESKTOP_ENTRY_GROUP) continue
-    const separator = line.indexOf('=')
-    if (separator <= 0) continue
-    const key = line.slice(0, separator).trim()
-    if (key !== TRY_EXEC_KEY && key !== EXEC_KEY) continue
-    const value = unescapeValue(line.slice(separator + 1).trim())
-    if (key === TRY_EXEC_KEY) {
-      if (tryExec === undefined) tryExec = value
-    } else if (exec === undefined) {
-      exec = value
-    }
-  }
-  return { tryExec, exec }
-}
-
-/**
  * Resolve the executable a `.desktop` file locates (R03.7).
  *
  * `TryExec` is tried first, then the first token of `Exec=`, with one pair of
@@ -117,17 +57,18 @@ function readLaunchKeys(content: string): LaunchKeys {
  * @returns the absolute executable path, or null when the entry locates none.
  */
 export function resolveDesktopExecutable(content: string): string | null {
-  const { tryExec, exec } = readLaunchKeys(content)
+  const tryExec = readDesktopEntryValue(content, TRY_EXEC_KEY)
+  const exec = readDesktopEntryValue(content, EXEC_KEY)
   return absoluteToken(tryExec) ?? absoluteToken(exec)
 }
 
 /**
  * Read one key's first token when it is an absolute path.
- * @param command - raw `TryExec` / `Exec` value, or undefined when absent.
+ * @param command - raw `TryExec` / `Exec` value, or null when absent or empty.
  * @returns the absolute executable path, or null when this key locates none.
  */
-function absoluteToken(command: string | undefined): string | null {
-  if (command === undefined) return null
+function absoluteToken(command: string | null): string | null {
+  if (command === null) return null
   const token = firstToken(command)
   if (token === null || !posix.isAbsolute(token)) return null
   return token
