@@ -75,13 +75,11 @@ jobs:
         shell: bash
         run: |
           log="$RUNNER_TEMP/check.log"
-          counts=$(grep -E '^ *(Test Files|Tests) +[0-9]' "$log" 2>/dev/null | tr -s ' ' | tr '\n' ';') || true
+          esc=$(printf '\033')
+          clean=$(sed "s/${esc}\[[0-9;]*[A-Za-z]//g" "$log" 2>/dev/null | tr -d '\r')
+          counts=$(printf '%s\n' "$clean" | grep -E '(Test Files|Tests) +[0-9]+' | tr -s ' ' | tr '\n' ';') || true
           if [ -z "$counts" ]; then
-            if [ -f "$log" ]; then
-              counts="no test counts found in $(wc -c < "$log") bytes of log"
-            else
-              counts="no log at $log"
-            fi
+            counts="no counts; head: $(printf '%s' "$clean" | head -c 300 | tr '\n' '/')"
           fi
           echo "::notice title=pnpm check (${{ matrix.os }})::$counts"
           exit 0
