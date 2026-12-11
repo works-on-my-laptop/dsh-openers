@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { mount } from '../src/host'
 import {
+  type CommandLookup,
   createLinuxPlatform,
   readDesktopExecutable,
   resolveDesktopExecutable,
@@ -182,5 +183,82 @@ describe('unresolvable .desktop entry at the route (R03.7)', () => {
     expect(opened.response.statusCode).toBe(404)
     expect(JSON.parse(opened.body())).toMatchObject({ code: 'opener-unavailable' })
     expect(spawnCalls).toBe(0)
+  })
+})
+
+describe('bare command names (ticket 12)', () => {
+  const lookup: CommandLookup = {
+    findCommand: (name) => (name === 'nautilus' ? '/usr/bin/nautilus' : null),
+  }
+
+  it('resolves an Exec first token that is a bare command name', () => {
+    const content = ['[Desktop Entry]', 'Exec=nautilus --new-window %U'].join('\n')
+
+    expect(resolveDesktopExecutable(content, lookup)).toBe('/usr/bin/nautilus')
+  })
+
+  it('resolves a bare TryExec before consulting Exec', () => {
+    const content = ['[Desktop Entry]', 'TryExec=nautilus', 'Exec=/usr/bin/other %F'].join('\n')
+
+    expect(resolveDesktopExecutable(content, lookup)).toBe('/usr/bin/nautilus')
+  })
+
+  it('still answers null when PATH has no such command', () => {
+    const content = ['[Desktop Entry]', 'Exec=does-not-exist %U'].join('\n')
+
+    expect(resolveDesktopExecutable(content, lookup)).toBeNull()
+  })
+
+  it('never consults the lookup for an absolute path', () => {
+    const never: CommandLookup = {
+      findCommand: () => {
+        throw new Error('the lookup must not be consulted')
+      },
+    }
+    const content = ['[Desktop Entry]', 'Exec=/snap/bin/firefox %u'].join('\n')
+
+    expect(resolveDesktopExecutable(content, never)).toBe('/snap/bin/firefox')
+  })
+
+  it('threads the lookup through the file reader', () => {
+    const directory = temporaryDirectory()
+    const entry = join(directory, 'files.desktop')
+    writeFileSync(entry, ['[Desktop Entry]', 'Exec=nautilus --new-window %U'].join('\n'))
+
+    expect(readDesktopExecutable(entry, lookup)).toBe('/usr/bin/nautilus')
+    expect(readDesktopExecutable(entry)).toBeNull()
+  })
+
+  it('launches the resolved absolute path from a .desktop target', async () => {
+    const directory = temporaryDirectory()
+    const entry = join(directory, 'files.desktop')
+    const executable = join(directory, 'nautilus')
+    writeFileSync(entry, ['[Desktop Entry]', 'Exec=nautilus --new-window %U'].join('\n'))
+    writeFileSync(executable, '#!/bin/sh\n')
+    const commands: string[] = []
+    let reportSpawned: (() => void) | undefined
+    const spawn: SpawnFn = (command) => {
+      commands.push(command)
+      return {
+        once(event: 'spawn' | 'error', listener: (value?: unknown) => void) {
+          if (event === 'spawn') reportSpawned = listener as () => void
+          return undefined
+        },
+        unref: () => undefined,
+      }
+    }
+    const platform = createLinuxPlatform({
+      spawn,
+      commandLookup: { findCommand: (name) => (name === 'nautilus' ? executable : null) },
+      // The executable bit is a POSIX fact; this suite also runs on Windows.
+      isExecutable: () => true,
+      env: { PATH: '/usr/bin' },
+    })
+
+    expect(platform.isLaunchable(entry)).toBe(true)
+    const launched = platform.launch(entry, [], '/tmp')
+    reportSpawned?.()
+    await launched
+    expect(commands).toEqual([executable])
   })
 })

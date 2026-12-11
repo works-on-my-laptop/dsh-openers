@@ -20,7 +20,13 @@ export {
   OPEN_APPLICATION_FLAG,
   OPEN_EXE,
 } from './darwin'
-export { DESKTOP_ENTRY_SUFFIX, readDesktopExecutable, resolveDesktopExecutable } from './desktop'
+export {
+  type CommandLookup,
+  DESKTOP_ENTRY_SUFFIX,
+  pathCommandLookup,
+  readDesktopExecutable,
+  resolveDesktopExecutable,
+} from './desktop'
 export {
   type BundleIconFileSystem,
   type BundleIconOptions,
