@@ -16,16 +16,17 @@ Linux 上都已实现，三个平台各有一条真机 CI 腿跑同一条 `pnpm 
 | --- | --- | --- | --- | --- |
 | Windows | 可用。目标是一个可执行文件；关掉 DSH 后程序继续跑，WMI 不可用时回退到随宿主退出 | 可用。用文件管理器打开 `settings.json` 所在的文件夹 | 可用。读 exe 里内嵌的图标 | 真机 CI 绿；人工目视已做 |
 | macOS | 可用。目标是 `.app` 套件或一个可执行文件；套件交给 LaunchServices 打开，套件形态下参数模板不生效 | 可用。用 `open` 打开文件夹 | 可用（限 `.app` 套件）：取套件 `Info.plist` 指向的 `.icns` 里优先级最高的 PNG 记录；可执行文件形态落通用字形 | 真机 CI 绿；人工目视已做（macOS 26.7.3 虚拟机） |
-| Linux | 可用。目标是可执行文件或 `.desktop`；`.desktop` 按 `TryExec`、缺省按 `Exec` 定位真正的可执行文件，字段码不会当成参数 | 可用。用 `xdg-open` 打开；没有桌面会话时明确报不支持，不静默失败 | 可用。只对 `.desktop` 提供：按 `Icon=` 找 png 或 svg | 真机 CI 绿；人工目视待补 |
+| Linux | 可用。目标是可执行文件或 `.desktop`；`.desktop` 按 `TryExec`、缺省按 `Exec` 定位真正的可执行文件（裸命令名按 `PATH` 解析成绝对路径），字段码不会当成参数 | 可用。用 `xdg-open` 打开；没有桌面会话时明确报不支持，不静默失败 | 可用。只对 `.desktop` 提供：按 `Icon=` 找 png 或 svg | 真机 CI 绿；人工目视已做（Ubuntu 26.04 虚拟机） |
 
-**macOS 与 Linux 目前的差别**：
+**三个平台现在都满足上面的判据**：
 
-- **macOS**：三条判据都成立——真机 CI 在带图形会话的 Apple Silicon runner 上跑绿，两个动作在真机上做过
-  一次完整的人工目视（在 macOS 26.7.3 虚拟机里：插件加载、设置页、四类入口、点击启动并落在工作区目录、
-  应用自己的图标、「打开配置文件目录」开出 Finder）。
-- **Linux**：真机 CI 在 ubuntu runner 上跑绿，但 runner 没有桌面会话，CI 证到的是「启动」与
-  「没有桌面会话时明确拒绝」两半；人工目视**还没做**。所以这一版按上面的判据只写「支持 macOS」，
-  Linux 写能力、不写「支持」。
+- **macOS**：真机 CI 在带图形会话的 Apple Silicon runner 上跑绿；两个动作在 macOS 26.7.3 虚拟机里做过
+  一次完整的人工目视——插件加载、设置页、四类入口、点击启动并落在工作区目录、应用自己的图标、
+  「打开配置文件目录」开出 Finder。
+- **Linux**：真机 CI 在 ubuntu runner 上跑绿；两个动作在 Ubuntu 26.04.1 LTS 虚拟机里同样目视过——
+  插件加载、设置页「Open with」、新会话页入口带上应用自己的图标、点击启动真的拉起了程序、
+  「打开配置文件目录」拉起了文件管理器。`.desktop` 指向系统自带应用（`Exec=nautilus` 这类裸命令名）也能用。
+  四类入口在 Linux 上全部目视过：新会话页、会话页顶栏、会话菜单，以及工作区菜单里的「Open with」子菜单。
 
 ## 装完会看到什么
 
@@ -65,3 +66,112 @@ dsh --profile web plugin add .
 - **入口显示方式**：四个入口各自可选「隐藏」「二级菜单」「平铺」。
 - **配置文件**：`$DSH_HOME/plugins/dsh-openers/settings.json`；设置页里可以「复制路径」「打开配置文件目录」「重新加载」。
 - **自定义图标**：支持 png、jpg、jpeg、webp、svg、ico、exe；不填则用应用图标。
+
+## 配置示例
+
+设置页里填的每一样东西最后都落进 `$DSH_HOME/plugins/dsh-openers/settings.json`。最容易看岔的是**参数**：
+界面上是**一行一个参数**，文件里是**一个字符串数组**。两者是同一件事，但「一行」不是「一条命令」。
+
+### 参数怎么填
+
+- **一行 = argv 里的一个元素**，不是一条命令。界面里的换行就是参数边界。
+- 每一行**不用加引号**：`{path}` 那行本身就是一个完整参数；带空格的路径由插件放进数组，不需要自己转义。
+- **空行会被丢掉**，每行首尾的空白也会去掉。
+- `{path}` 会替换成工作区目录。**如果没有任何一行包含 `{path}`，目录会自动追加到末尾**——所以参数留空时，
+  程序照样会收到工作区目录（`Files`、`Firefox` 这类图形程序正是靠这一条工作的）。
+- 「可执行文件」那一栏可以整段粘贴带引号的路径（`"C:\Program Files\App\App.exe"`），外面那一对引号会被去掉。
+
+最容易写错的一种（VS Code）：
+
+```text
+# 错：整行是一个参数，程序收到的会是 "--reuse-window /path/to/workspace"
+--reuse-window {path}
+
+# 对：两个参数，两行
+--reuse-window
+{path}
+```
+
+### 三个平台各一份
+
+| 平台 | 「可执行文件」填什么 | 「参数」每行填什么 | 文件里的 `args` |
+| --- | --- | --- | --- |
+| Windows | `C:\…\Code.exe` | `--reuse-window` / `{path}` | `["--reuse-window", "{path}"]` |
+| macOS · 应用套件 | `/Applications/Visual Studio Code.app` | 留空（套件形态忽略参数，保存时会提示） | `[]` |
+| macOS · CLI | `/opt/homebrew/bin/code` | `{path}` | `["{path}"]` |
+| Linux · `.desktop` | `/usr/share/applications/org.gnome.Nautilus.desktop` | 留空（目录自动追加） | `[]` |
+| Linux · 可执行文件 | `/usr/bin/code` | `--reuse-window` / `{path}` | `["--reuse-window", "{path}"]` |
+
+下面是每种形态在配置文件里真正存下来的样子。只截了 `openers` 数组里的一条，`version`、`revision`、`entries`
+由插件自己维护，不用手改。
+
+**Windows**：目标是可执行文件，参数按 argv 逐个给。
+
+```json
+{
+  "id": "vs-code",
+  "name": "VS Code",
+  "exe": "C:\\Users\\you\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe",
+  "args": ["--reuse-window", "{path}"],
+  "icon": null,
+  "enabled": true
+}
+```
+
+**macOS · 应用套件**：直接指向 `.app`，插件交给 `open -a` 打开，工作区目录作为「要打开的文件」传进去。
+套件形态下参数模板不生效，所以这里留空；界面上填了非空参数时，保存结果与编辑界面都会提示。
+
+```json
+{
+  "id": "visual-studio-code",
+  "name": "Visual Studio Code",
+  "exe": "/Applications/Visual Studio Code.app",
+  "args": [],
+  "icon": null,
+  "enabled": true
+}
+```
+
+**macOS · CLI 可执行文件**：走 Homebrew 装的命令行工具时，参数照常生效。
+
+```json
+{
+  "id": "code-cli",
+  "name": "Code (CLI)",
+  "exe": "/opt/homebrew/bin/code",
+  "args": ["{path}"],
+  "icon": null,
+  "enabled": true
+}
+```
+
+**Linux · `.desktop`**：不用去找真实二进制。插件读条目的 `TryExec`，没有就取 `Exec=` 的第一个词，
+裸命令名会按 `PATH` 解析成绝对路径；`Exec=` 里的字段码（`%f`、`%U` 之类）不会被当成参数传出去。
+参数一律来自你自己的模板，这里留空即表示「自动追加工作区目录」。
+
+```json
+{
+  "id": "files",
+  "name": "Files",
+  "exe": "/usr/share/applications/org.gnome.Nautilus.desktop",
+  "args": [],
+  "icon": null,
+  "enabled": true
+}
+```
+
+**Linux · 可执行文件**：和 Windows 一样按模板给参数。
+
+```json
+{
+  "id": "code",
+  "name": "Code",
+  "exe": "/usr/bin/code",
+  "args": ["--reuse-window", "{path}"],
+  "icon": null,
+  "enabled": true
+}
+```
+
+`icon` 留 `null` 表示用程序自己的图标：Windows 读 exe 里嵌的图标，macOS 读 `.app` 里的 `.icns`，
+Linux 读 `.desktop` 的 `Icon=`。想换成图片就填一个绝对路径（png / jpg / jpeg / webp / svg / ico / exe）。
