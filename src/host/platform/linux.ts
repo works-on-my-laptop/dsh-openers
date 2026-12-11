@@ -27,7 +27,7 @@ import { spawn } from 'node:child_process'
 import { accessSync, constants } from 'node:fs'
 import { posix } from 'node:path'
 import { exists, isDirectory, isFile } from './checks'
-import { DESKTOP_ENTRY_SUFFIX, readDesktopExecutable } from './desktop'
+import { type CommandLookup, DESKTOP_ENTRY_SUFFIX, pathCommandLookup, readDesktopExecutable } from './desktop'
 import { launchEnvironment } from './environment'
 import { noDesktopSessionMessage } from './messages'
 import { startProcess } from './spawn'
@@ -62,6 +62,19 @@ function isExecutable(path: string): boolean {
  * @param env - environment to inspect, usually the injected `process.env`.
  * @returns true when `DISPLAY` or `WAYLAND_DISPLAY` carries a value.
  */
+/** The directories searched when the environment carries no usable `PATH`. */
+const FALLBACK_PATH_DIRECTORIES = ['/usr/local/sbin', '/usr/local/bin', '/usr/sbin', '/usr/bin', '/sbin', '/bin']
+
+/**
+ * Split `PATH` into the directories a bare command name is looked up in.
+ * @param env - the environment carrying `PATH`.
+ * @returns the non-empty entries, or the usual system directories when there are none.
+ */
+function searchDirectories(env: NodeJS.ProcessEnv): readonly string[] {
+  const directories = (env.PATH ?? '').split(':').filter((entry) => entry !== '')
+  return directories.length > 0 ? directories : FALLBACK_PATH_DIRECTORIES
+}
+
 function hasDesktopSession(env: NodeJS.ProcessEnv): boolean {
   return DESKTOP_SESSION_ENV.some((name) => (env[name] ?? '') !== '')
 }
@@ -94,6 +107,8 @@ export interface LinuxPlatformOptions {
   readonly isExecutable?: (path: string) => boolean
   /** Desktop-entry locator; defaults to reading the file and resolving its executable (R03.7). */
   readonly resolveDesktopEntry?: (path: string) => string | null
+  /** Where a `.desktop` entry's bare command name is resolved; defaults to `PATH` from `env` (R03.7). */
+  readonly commandLookup?: CommandLookup
   /** Spawn seam for launching and opening the config folder; defaults to `node:child_process.spawn`. */
   readonly spawn?: SpawnFn
   /** Base environment; defaults to `process.env`. Used for the launch, the desktop-session check, and icon lookup. */
@@ -164,9 +179,10 @@ export function createLinuxPlatform(options: LinuxPlatformOptions = {}): Platfor
   const isFilePath = options.isFile ?? isFile
   const isDirectoryPath = options.isDirectory ?? isDirectory
   const isExecutablePath = options.isExecutable ?? isExecutable
-  const resolveDesktop = options.resolveDesktopEntry ?? readDesktopExecutable
   const spawnImpl = options.spawn ?? realSpawn
   const env = options.env ?? process.env
+  const lookup = options.commandLookup ?? pathCommandLookup(searchDirectories(env))
+  const resolveDesktop = options.resolveDesktopEntry ?? ((path: string) => readDesktopExecutable(path, lookup))
 
   /**
    * The icon a `.desktop` target names (R03.10). Only a desktop entry carries
